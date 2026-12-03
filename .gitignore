@@ -5,3 +5,9 @@ dist/
 .env.*
 !.env.example
 /.idea/
+
+# Keep only the sample workspace; local notes and attachments stay untracked.
+/examples/cards/workspaces/*
+!/examples/cards/workspaces/notes/
+/examples/cards/workspaces/notes/*
+!/examples/cards/workspaces/notes/sample/

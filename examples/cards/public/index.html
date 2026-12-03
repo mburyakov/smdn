@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Документ и карточки · SMdN</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.js"></script>
+</head>
+<body>
+<header class="topbar">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="13" height="17" rx="2"/><path d="M8 7h12v14H8zM7 8h5M7 12h2"/></svg><span>SMdN</span></div>
+    <div class="breadcrumb"><a id="workspace-name" href="/">Пространство</a><span>/</span><select id="file-name" class="file-picker" aria-label="Файл проекта" disabled><option>Загрузка…</option></select></div>
+    <a class="source-link" href="#" target="_blank" rel="noopener">Исходник ↗</a>
+    <div id="connection" class="connection" role="status"><i></i><span>Подключаемся</span></div>
+</header>
+<div id="error" class="error-banner" role="alert" hidden></div>
+<main class="workspace">
+    <section class="document-pane" aria-labelledby="document-title">
+        <div class="pane-heading">
+            <div class="pane-title"><h1 id="document-title">Документ</h1><span id="total" class="count">0</span></div>
+            <div class="view-tabs" role="tablist" aria-label="Режим документа">
+                <button id="render-tab" type="button" role="tab" aria-selected="true" aria-controls="render-panel">Рендер</button>
+                <button id="markdown-tab" type="button" role="tab" aria-selected="false" aria-controls="markdown-panel" tabindex="-1">Markdown</button>
+            </div>
+        </div>
+        <div id="render-panel" class="document-panel" role="tabpanel" aria-labelledby="render-tab">
+          <div class="document-toolbar">
+            <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" type="search" placeholder="Найти карточку…" aria-label="Найти карточку"></label>
+            <span id="search-count" class="search-count" role="status"></span>
+            <button id="previous-match" class="icon-button" type="button" aria-label="Предыдущее совпадение" title="Предыдущее совпадение" disabled>↑</button>
+            <button id="next-match" class="icon-button" type="button" aria-label="Следующее совпадение" title="Следующее совпадение" disabled>↓</button>
+          </div>
+          <div id="document-scroll" class="document-scroll">
+            <div id="empty" class="empty-state" hidden><span>◇</span><h2>Документ пока пуст</h2><p>Добавьте пункт с <code>name</code> или <code>use</code> в Markdown-файл.</p></div>
+            <div id="document-content" class="markdown document-content" aria-label="Отрендеренный документ"></div>
+          </div>
+        </div>
+        <div id="markdown-panel" class="document-panel" role="tabpanel" aria-labelledby="markdown-tab" hidden>
+            <div class="editor-toolbar">
+                <button id="save-document" class="save-button" type="button" title="Сохранить · Ctrl/Cmd+S" disabled>Сохранить</button>
+                <span id="save-status" class="save-status" role="status">Загрузка…</span>
+                <span id="editor-position" class="editor-position">Строка 1, столбец 1</span>
+            </div>
+            <div id="editor-notice" class="editor-notice" hidden>
+                <span id="editor-message" role="status"></span>
+                <button id="reload-source" type="button" title="Заменить черновик текущей версией файла" hidden>Загрузить с диска</button>
+            </div>
+            <textarea id="markdown-editor" class="markdown-editor" aria-label="Markdown документа" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" disabled></textarea>
+        </div>
+    </section>
+    <aside id="inspector" class="inspector" aria-labelledby="inspector-title">
+        <div class="pane-heading"><h2 id="inspector-title">Карточка</h2><span id="inspector-hint" class="pane-hint">Под указателем</span></div>
+        <div id="inspector-scroll" class="inspector-scroll">
+            <div id="selection-empty" class="empty-state"><span>↖</span><h2>Выберите карточку</h2><p>Наведите указатель или установите<br>курсор в карточку слева.</p></div>
+            <div id="card-view" hidden>
+                <article class="card-details">
+                    <div class="card-eyebrow"><span>КАРТОЧКА</span><span id="card-position"></span></div>
+                    <h2 id="card-name" aria-live="polite" aria-atomic="true"></h2>
+                    <div class="card-meta"><span id="card-line"></span><span>·</span><span id="card-link-count"></span><a id="card-source" hidden>Исходная карточка ↗</a><button id="copy-link" type="button" title="Скопировать Markdown-ссылку на карточку">Скопировать ссылку</button></div>
+                    <div id="card-body" class="markdown card-body"></div>
+                </article>
+                <div class="relations-panel">
+                    <div class="relations-heading"><h3>Связи</h3><span id="relations-count" class="count">0</span></div>
+                    <section><h4>ИСХОДЯЩИЕ <span>↗</span></h4><div id="outgoing"></div></section>
+                    <section><h4>ВХОДЯЩИЕ <span>↙</span></h4><div id="incoming"></div></section>
+                </div>
+            </div>
+        </div>
+    </aside>
+</main>
+<footer class="workspace-footer"><span>Markdown — источник истины</span><span id="updated-at">Ожидаем файл</span></footer>
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
