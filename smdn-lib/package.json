@@ -1,0 +1,56 @@
+{
+  "name": "smdn",
+  "version": "0.1.0",
+  "description": "Structural Markdown Notation: annotations, catalogs and references",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./ann": {
+      "types": "./dist/ann/index.d.ts",
+      "import": "./dist/ann/index.js"
+    },
+    "./cat": {
+      "types": "./dist/cat/index.d.ts",
+      "import": "./dist/cat/index.js"
+    },
+    "./ref": {
+      "types": "./dist/ref/index.d.ts",
+      "import": "./dist/ref/index.js"
+    },
+    "./markdown": {
+      "types": "./dist/markdown/index.d.ts",
+      "import": "./dist/markdown/index.js"
+    },
+    "./adapters/markdown-it": {
+      "types": "./dist/adapters/markdown-it/index.d.ts",
+      "import": "./dist/adapters/markdown-it/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2",
+    "markdown-it": "15.0.3"
+  },
+  "peerDependencies": {
+    "markdown-it": "15.0.3"
+  },
+  "peerDependenciesMeta": {
+    "markdown-it": {
+      "optional": true
+    }
+  }
+}
