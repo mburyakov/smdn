@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {openFileStore, StaticFileStore, StorageError} from './storage.js';
 import {Workspace} from './workspace.js';
@@ -65,4 +66,16 @@ test('static manifests reject paths escaping the workspace before loading any co
         await assert.rejects(StaticFileStore.open(host.url), /путь внутри проекта/);
         assert.deepEqual(host.requests, ['GET manifest.json']);
     } finally { await host.close(); }
+});
+
+test('Pages build selects static storage and publishes the sample without local notes', async () => {
+    const config = JSON.parse(await readFile(new URL('./dist/storage.json', import.meta.url), 'utf8'));
+    const local = JSON.parse(await readFile(new URL('./dist/local-storage.json', import.meta.url), 'utf8'));
+    const manifest = JSON.parse(await readFile(new URL('./dist/workspace/manifest.json', import.meta.url), 'utf8'));
+    assert.deepEqual(config, {type: 'static', base: './workspace/'});
+    assert.deepEqual(local, {type: 'http', base: './files/'});
+    assert.deepEqual(Object.keys(manifest.files), ['cards.md']);
+    assert.equal(await readFile(new URL('./dist/workspace/cards.md', import.meta.url), 'utf8'),
+        await readFile(new URL('./workspaces/notes/sample/cards.md', import.meta.url), 'utf8'));
+    assert.match(await readFile(new URL('./dist/_headers', import.meta.url), 'utf8'), /Content-Security-Policy:/);
 });

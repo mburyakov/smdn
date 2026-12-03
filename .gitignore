@@ -4,6 +4,7 @@ dist/
 .env
 .env.*
 !.env.example
+.wrangler/
 /.idea/
 
 # Keep only the sample workspace; local notes and attachments stay untracked.

@@ -1,0 +1,5 @@
+{
+  "name": "smdn-cards",
+  "pages_build_output_dir": "./examples/cards/dist",
+  "compatibility_date": "2026-12-03"
+}

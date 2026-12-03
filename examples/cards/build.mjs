@@ -1,6 +1,7 @@
 import {build} from 'esbuild';
-import {copyFile, mkdir, writeFile} from 'node:fs/promises';
+import {copyFile, mkdir, readdir, readFile, writeFile, rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
 
 await mkdir(new URL('./dist/', import.meta.url), {recursive: true});
 await build({
@@ -11,6 +12,30 @@ await build({
 for (const name of ['index.html', 'style.css']) {
     await copyFile(new URL('./public/' + name, import.meta.url), new URL('./dist/' + name, import.meta.url));
 }
-for (const name of ['storage.json', 'local-storage.json']) {
-    await writeFile(new URL('./dist/' + name, import.meta.url), JSON.stringify({type: 'http', base: './files/'}));
+await copyFile(new URL('./public/_headers', import.meta.url), new URL('./dist/_headers', import.meta.url));
+await writeFile(new URL('./dist/storage.json', import.meta.url), JSON.stringify({type: 'static', base: './workspace/'}) + '\n');
+await writeFile(new URL('./dist/local-storage.json', import.meta.url), JSON.stringify({type: 'http', base: './files/'}) + '\n');
+
+// Publish only the demonstration workspace. Local notes never enter dist/.
+const sample = new URL('./workspaces/notes/sample/', import.meta.url);
+const output = new URL('./dist/workspace/', import.meta.url);
+await rm(output, {recursive: true, force: true});
+await mkdir(output, {recursive: true});
+const files = Object.create(null);
+const workspaceUrl = (base, path) => new URL(path.split('/').map(encodeURIComponent).join('/'), base);
+async function copyWorkspace(directory = '') {
+    for (const entry of await readdir(workspaceUrl(sample, directory), {withFileTypes: true})) {
+        if (entry.name.startsWith('.')) continue;
+        const path = directory + entry.name;
+        if (entry.isDirectory()) {
+            await mkdir(workspaceUrl(output, path + '/'), {recursive: true});
+            await copyWorkspace(path + '/');
+        } else if (entry.isFile()) {
+            const content = await readFile(workspaceUrl(sample, path));
+            await writeFile(workspaceUrl(output, path), content);
+            files[path] = '"' + createHash('sha256').update(content).digest('hex') + '"';
+        }
+    }
 }
+await copyWorkspace();
+await writeFile(new URL('manifest.json', output), JSON.stringify({name: 'Пример карточек', files}, null, 2) + '\n');
