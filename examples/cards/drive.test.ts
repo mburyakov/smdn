@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {DriveClient, DriveFileStore, driveFolderId, type DriveFile} from './drive.js';
+import {DriveClient, DriveFileStore, driveFolderId, driveFolderLocation, type DriveFile} from './drive.js';
 import {StorageError} from './storage.js';
 import {Workspace, SaveConflict} from './workspace.js';
 
@@ -14,6 +14,8 @@ class DriveServer {
     files = new Map<string, StoredFile>();
     calls: {url: URL; method: string; headers: Headers}[] = [];
     pageSize = 100;
+    allowAnonymous = false;
+    requiredKeys = new Map<string, string>();
     beforeUpdate?: (file: StoredFile) => void;
     afterCreate?: (file: StoredFile) => void;
     fail?: {status: number; reason: string};
@@ -41,9 +43,18 @@ class DriveServer {
         const method = init.method ?? 'GET';
         const headers = new Headers(init.headers);
         this.calls.push({url, method, headers});
-        assert.equal(headers.get('Authorization'), 'Bearer test-token');
+        if (!headers.has('Authorization') && this.allowAnonymous) {
+            assert.equal(url.searchParams.get('key'), 'public-key');
+            assert.equal(init.credentials, 'omit');
+            assert.ok(!url.pathname.includes('/v2/'), 'Anonymous reading uses v3');
+        } else assert.equal(headers.get('Authorization'), 'Bearer test-token');
         if (this.fail) return Response.json({error: {message: 'Drive failure', errors: [{reason: this.fail.reason}]}}, {status: this.fail.status});
         const id = decodeURIComponent(url.pathname.split('/files/')[1] ?? '');
+        const keyFor = id || url.searchParams.get('q')?.match(/^'([^']*)' in parents/)?.[1];
+        const requiredKey = keyFor && this.requiredKeys.get(keyFor);
+        if (requiredKey && !headers.get('X-Goog-Drive-Resource-Keys')?.split(',').includes(keyFor + '/' + requiredKey)) {
+            return Response.json({error: {message: 'Resource key required'}}, {status: 404});
+        }
         if (method === 'POST') {
             const boundary = headers.get('Content-Type')!.split('boundary=')[1]!;
             const parts = String(init.body).split('--' + boundary);
@@ -72,13 +83,16 @@ class DriveServer {
             return Response.json(this.metadata(file));
         }
         if (url.searchParams.get('alt') === 'media') return new Response(file.content, {headers: {'Content-Type': file.mimeType}});
+        const metadata = this.metadata(file);
+        // Actual anonymous files.get omits parents; files.list above returns them.
+        if (!headers.has('Authorization')) delete metadata.parents;
         // Drive v3 supplies no file ETag. v2 supplies it in JSON; neither
         // endpoint exposes an ETag response header in this browser fixture.
         return Response.json(url.pathname.startsWith('/drive/v2/') ? {
             id: file.id, title: file.name, mimeType: file.mimeType, version: file.version,
             parents: file.parents?.map(id => ({id})), labels: {trashed: file.trashed},
-            capabilities: file.capabilities, etag: file.etag,
-        } : this.metadata(file));
+            capabilities: file.capabilities, etag: file.etag, resourceKey: file.resourceKey,
+        } : metadata);
     };
     client(unauthorized = () => {}) { return new DriveClient(() => 'test-token', this.fetch, unauthorized); }
     open() { return DriveFileStore.open(this.client(), 'workspace'); }
@@ -257,4 +271,100 @@ test('folder input accepts Drive folder URLs and IDs, rejecting other hosts and 
     for (const value of ['https://other.example/folders/id', 'https://drive.google.com/file/d/id/view', 'http://drive.google.com/drive/folders/id', 'a/b']) {
         assert.throws(() => driveFolderId(value), /ссылку на папку/);
     }
+});
+
+test('public Drive opens nested Markdown and card images with API key only and remains read-only despite editable capabilities', async () => {
+    const api = new DriveServer();
+    api.allowAnonymous = true;
+    api.add('move', 'move.md', 'workspace', '- [Шарф](smdn-ref: "use")');
+    api.add('things', 'things.md', 'workspace', card('Шарф', 'Тёплый. ![Фото](photo.svg)'));
+    api.add('photos', 'Шарф', 'workspace', '', FOLDER);
+    api.add('photo', 'photo.svg', 'photos', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml');
+    api.add('nested', 'nested', 'workspace', '', FOLDER);
+    api.add('note', 'note.md', 'nested', card('Заметка'));
+    const store = await DriveFileStore.open(new DriveClient({apiKey: 'public-key'}, api.fetch), 'workspace');
+    assert.equal(store.anonymous, true);
+    assert.equal(store.readOnly, true);
+    const workspace = new Workspace(store);
+    const snapshot = await workspace.refresh('move.md');
+    assert.deepEqual(snapshot.files, ['move.md', 'nested/note.md', 'things.md']);
+    assert.match(snapshot.cards[0]!.inspector!.html, /Тёплый/);
+    assert.equal((await store.read('Шарф/photo.svg', {within: 'Шарф'})).blob.type, 'image/svg+xml');
+    await assert.rejects(store.read('things.md', {within: 'Шарф'}), status(403));
+    const requests = api.calls.length;
+    await assert.rejects(store.write('things.md', 'Lost edit', null), status(403));
+    assert.equal(api.calls.length, requests);
+    api.edit('things', card('Шарф', 'Внешняя правка.'));
+    assert.match((await workspace.refresh('move.md')).cards[0]!.inspector!.html, /Внешняя правка/);
+    assert.ok(api.calls.every(call => call.method === 'GET' && !call.headers.has('Authorization')));
+});
+
+test('public Drive requests omit cookies and Authorization, reject every write method, and do not mutate caller URLs', async () => {
+    const api = new DriveServer();
+    api.allowAnonymous = true;
+    const client = new DriveClient({apiKey: 'public-key'}, api.fetch);
+    const url = client.url('files/workspace');
+    await client.request(url, {headers: {Authorization: 'Bearer must-not-be-sent'}, credentials: 'include'});
+    assert.equal(url.searchParams.has('key'), false);
+    const before = api.calls.length;
+    for (const method of ['PUT', 'POST', 'PATCH', 'DELETE', 'put']) await assert.rejects(client.request(url, {method}), status(405));
+    assert.equal(api.calls.length, before);
+    assert.throws(() => new DriveClient({apiKey: ''}), /GOOGLE_API_KEY/);
+});
+
+test('anonymous reads with hidden parents verify fresh membership and reject files or ancestor folders moved outside the root', async () => {
+    const api = new DriveServer();
+    api.allowAnonymous = true;
+    api.add('cards', 'cards.md', 'workspace', card('Первая'));
+    api.add('nested', 'nested', 'workspace', '', FOLDER);
+    api.add('inner', 'cards.md', 'nested', card('Вложенная'));
+    const client = new DriveClient({apiKey: 'public-key'}, api.fetch);
+    assert.equal((await client.metadata('cards')).file.parents, undefined);
+    const store = await DriveFileStore.open(client, 'workspace');
+    await store.list('');
+    await store.list('nested');
+    api.files.get('cards')!.parents = ['elsewhere'];
+    await assert.rejects(store.read('cards.md'), status(404));
+    api.files.get('nested')!.parents = ['elsewhere'];
+    await assert.rejects(store.read('nested/cards.md'), status(404));
+    assert.equal(api.calls.filter(call => call.url.searchParams.get('alt') === 'media').length, 0);
+});
+
+test('public Drive resource keys survive metadata, pagination and downloads for the referenced resource', async () => {
+    const api = new DriveServer();
+    api.allowAnonymous = true;
+    api.pageSize = 1;
+    api.files.get('workspace')!.resourceKey = 'root-key';
+    api.requiredKeys.set('workspace', 'root-key');
+    api.add('cards', 'cards.md', 'workspace', card('Первая')).resourceKey = 'file-key';
+    api.requiredKeys.set('cards', 'file-key');
+    api.add('second', 'second.md', 'workspace', card('Вторая'));
+    const client = new DriveClient({apiKey: 'public-key'}, api.fetch);
+    await assert.rejects(DriveFileStore.open(client, 'workspace'), status(404));
+    client.setResourceKey('workspace', 'root-key');
+    const store = await DriveFileStore.open(client, 'workspace');
+    const snapshot = await new Workspace(store).refresh('cards.md');
+    assert.equal(snapshot.cards[0]!.name, 'Первая');
+    assert.ok(api.calls.some(call => call.url.searchParams.has('pageToken') && call.headers.get('X-Goog-Drive-Resource-Keys') === 'workspace/root-key'));
+    assert.ok(api.calls.some(call => call.url.searchParams.get('alt') === 'media' && call.headers.get('X-Goog-Drive-Resource-Keys') === 'cards/file-key'));
+    assert.throws(() => client.setResourceKey('workspace', 'bad\r\nheader'));
+    assert.deepEqual(driveFolderLocation('https://drive.google.com/drive/folders/folder-id?resourcekey=folder-key'), {id: 'folder-id', resourceKey: 'folder-key'});
+    assert.throws(() => driveFolderLocation('https://drive.google.com/drive/folders/folder-id?resourcekey=bad%0Akey'));
+});
+
+test('anonymous access errors never expire an OAuth session and quotas stay distinguishable', async () => {
+    const api = new DriveServer();
+    api.allowAnonymous = true;
+    let unauthorized = 0;
+    const client = new DriveClient({apiKey: 'public-key'}, api.fetch, () => unauthorized++);
+    api.fail = {status: 401, reason: 'authError'};
+    await assert.rejects(client.metadata('workspace'), error => {
+        assert.ok(error instanceof StorageError);
+        assert.equal(error.status, 401);
+        assert.doesNotMatch(error.message, /Сессия Google истекла/);
+        return true;
+    });
+    assert.equal(unauthorized, 0);
+    api.fail = {status: 403, reason: 'dailyLimitExceeded'};
+    await assert.rejects(client.metadata('workspace'), status(429));
 });

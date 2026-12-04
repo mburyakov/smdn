@@ -9,12 +9,15 @@
 }
 * { box-sizing: border-box; }
 .storage-controls { display: flex; gap: 5px; flex-wrap: wrap; }
-.storage-controls button, #drive-folders button { border: 1px solid #dce5ef; border-radius: 5px; padding: 6px 9px; background: #fff; color: #536d90; font-size: 11px; }
+.storage-controls button, #drive-folders button, #public-drive-dialog button { border: 1px solid #dce5ef; border-radius: 5px; padding: 6px 9px; background: #fff; color: #536d90; font-size: 11px; }
 .storage-controls button:disabled, #drive-folders button:disabled { opacity: .5; cursor: default; }
 .drive-gate { padding: 13px 30px; background: #edf4fe; color: #536d90; font-size: 12px; }
-#drive-folders { width: min(560px, calc(100vw - 32px)); max-height: 85dvh; border: 1px solid #dce5ef; border-radius: 10px; padding: 24px; color: #46566b; }
-#drive-folders::backdrop { background: #263c5e55; }
-#drive-folders h2 { font-size: 17px; margin: 0 0 18px; }
+#drive-folders, #public-drive-dialog { width: min(560px, calc(100vw - 32px)); max-height: 85dvh; border: 1px solid #dce5ef; border-radius: 10px; padding: 24px; color: #46566b; }
+#drive-folders::backdrop, #public-drive-dialog::backdrop { background: #263c5e55; }
+#drive-folders h2, #public-drive-dialog h2 { font-size: 17px; margin: 0 0 18px; }
+#public-drive-dialog p, #public-drive-form label { font-size: 12px; }
+#public-drive-url { display: block; width: 100%; margin-top: 7px; padding: 8px; border: 1px solid #dce5ef; border-radius: 5px; font-size: 12px; }
+#public-drive-error { min-height: 16px; }
 .drive-folder-roots, #drive-folder-form > div, .drive-folder-actions { display: flex; gap: 8px; }
 #drive-folder-form { margin: 17px 0; }
 #drive-folder-form label { display: block; font-size: 11px; margin-bottom: 6px; }

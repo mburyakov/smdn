@@ -44,12 +44,14 @@ jobs:
         run: node scripts/build-pages.mjs
         env:
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY || vars.VITE_GOOGLE_API_KEY }}
       - name: Check specifications and reference library
         run: npm --prefix smdn-lib run check
       - name: Check cards application
         run: npm --prefix examples/cards run check
         env:
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}
+          GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY || vars.VITE_GOOGLE_API_KEY }}
       - name: Save tested site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

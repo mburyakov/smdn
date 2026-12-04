@@ -4,31 +4,59 @@ import {directoryOf, validatePath} from './paths.js';
 const API = 'https://www.googleapis.com/drive/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/';
 const FOLDER = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,mimeType,parents,version,trashed,capabilities(canEdit,canAddChildren)';
-const VERSIONED_FIELDS = 'id,title,mimeType,parents(id),version,labels(trashed),capabilities(canEdit,canAddChildren),etag';
+const FIELDS = 'id,name,mimeType,parents,version,trashed,resourceKey,capabilities(canEdit,canAddChildren)';
+const VERSIONED_FIELDS = 'id,title,mimeType,parents(id),version,labels(trashed),resourceKey,capabilities(canEdit,canAddChildren),etag';
 interface VersionedDriveFile {
     id: string; title: string; mimeType: string; parents?: {id: string}[]; version?: string;
-    labels?: {trashed?: boolean}; capabilities?: DriveFile['capabilities']; etag?: string;
+    labels?: {trashed?: boolean}; capabilities?: DriveFile['capabilities']; etag?: string; resourceKey?: string;
 }
 export interface DriveFile {
-    id: string; name: string; mimeType: string; parents?: string[]; version?: string; trashed?: boolean;
+    id: string; name: string; mimeType: string; parents?: string[]; version?: string; trashed?: boolean; resourceKey?: string;
     capabilities?: {canEdit?: boolean; canAddChildren?: boolean};
 }
 const quote = (value: string) => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 
 export class DriveClient {
-    constructor(private token: () => string, private fetcher: typeof fetch = fetch, private unauthorized = () => {}) {}
+    readonly anonymous: boolean;
+    private resourceKeys = new Map<string, string>();
 
-    async request(url: URL, init: RequestInit = {}): Promise<Response> {
+    constructor(private access: (() => string) | {apiKey: string}, private fetcher: typeof fetch = fetch, private unauthorized = () => {}) {
+        this.anonymous = typeof access !== 'function';
+        if (typeof access !== 'function' && !access.apiKey) throw new Error('Не задан GOOGLE_API_KEY');
+    }
+
+    setResourceKey(id: string, key: string) {
+        if (!/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(key)) throw new Error('Некорректный ключ доступа к папке Google Drive');
+        this.resourceKeys.set(id, key);
+    }
+
+    private rememberKey(file: DriveFile) {
+        if (file.resourceKey) this.setResourceKey(file.id, file.resourceKey);
+        return file;
+    }
+
+    async request(url: URL, init: RequestInit = {}, resourceIds?: readonly string[]): Promise<Response> {
         const headers = new Headers(init.headers);
-        headers.set('Authorization', 'Bearer ' + this.token());
+        if (typeof this.access === 'function') headers.set('Authorization', 'Bearer ' + this.access());
+        else {
+            if (!['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase())) throw new StorageError(405, 'Просмотр без входа доступен только для чтения');
+            url = new URL(url);
+            url.searchParams.set('key', this.access.apiKey);
+            headers.delete('Authorization');
+        }
+        const id = url.pathname.split('/files/')[1];
+        const keys = (resourceIds ?? (id ? [decodeURIComponent(id)] : [])).flatMap(id => {
+            const key = this.resourceKeys.get(id);
+            return key ? [id + '/' + key] : [];
+        });
+        if (keys.length) headers.set('X-Goog-Drive-Resource-Keys', keys.join(','));
         // Native fetch requires the Window/Worker receiver in some browsers.
-        const response = await this.fetcher.call(globalThis, url, {...init, headers, cache: 'no-store'});
+        const response = await this.fetcher.call(globalThis, url, {...init, headers, cache: 'no-store', ...(this.anonymous ? {credentials: 'omit' as const} : {})});
         if (!response.ok) {
-            if (response.status === 401) this.unauthorized();
+            if (response.status === 401 && !this.anonymous) this.unauthorized();
             const body = await response.json().catch(() => undefined) as {error?: {message?: string; errors?: {reason?: string}[]}} | undefined;
             const limited = body?.error?.errors?.some(error => /limit|quota/i.test(error.reason ?? ''));
-            throw new StorageError(limited ? 429 : response.status, response.status === 401
+            throw new StorageError(limited ? 429 : response.status, response.status === 401 && !this.anonymous
                 ? 'Сессия Google истекла. Подключитесь снова; черновик сохранён.'
                 : body?.error?.message ?? `Google Drive: HTTP ${response.status}`);
         }
@@ -42,17 +70,21 @@ export class DriveClient {
     }
 
     async metadata(id: string): Promise<{file: DriveFile; etag: string | null}> {
+        if (this.anonymous) {
+            const response = await this.request(this.url('files/' + encodeURIComponent(id), {fields: FIELDS, supportsAllDrives: 'true'}));
+            return {file: this.rememberKey(await response.json() as DriveFile), etag: null};
+        }
         // v3 omits file ETags. v2 exposes them in JSON, including across CORS,
         // and supports atomic If-Match updates with the corresponding v2 ETag.
         const response = await this.request(this.url('files/' + encodeURIComponent(id), {fields: VERSIONED_FIELDS, supportsAllDrives: 'true'}, false, 'v2'));
         const file = await response.json() as VersionedDriveFile;
-        return {file: {
+        return {file: this.rememberKey({
             id: file.id, name: file.title, mimeType: file.mimeType, version: file.version,
-            parents: file.parents?.map(parent => parent.id), trashed: file.labels?.trashed, capabilities: file.capabilities,
-        }, etag: file.etag ?? null};
+            parents: file.parents?.map(parent => parent.id), trashed: file.labels?.trashed, capabilities: file.capabilities, resourceKey: file.resourceKey,
+        }), etag: file.etag ?? null};
     }
 
-    async files(query: string): Promise<DriveFile[]> {
+    async files(query: string, resourceIds: readonly string[] = []): Promise<DriveFile[]> {
         const files: DriveFile[] = [];
         let pageToken = '';
         do {
@@ -60,17 +92,17 @@ export class DriveClient {
                 q: query + ' and trashed=false', fields: `nextPageToken,files(${FIELDS})`,
                 pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
                 ...(pageToken ? {pageToken} : {}),
-            }));
+            }), {}, resourceIds);
             const page = await response.json() as {files: DriveFile[]; nextPageToken?: string};
-            files.push(...page.files);
+            files.push(...page.files.map(file => this.rememberKey(file)));
             pageToken = page.nextPageToken ?? '';
         } while (pageToken);
         return files;
     }
 
-    children(id: string) { return this.files(`'${quote(id)}' in parents`); }
+    children(id: string) { return this.files(`'${quote(id)}' in parents`, [id]); }
     folders(id = 'root', shared = false) {
-        return this.files(`mimeType='${FOLDER}' and ${shared ? 'sharedWithMe' : `'${quote(id)}' in parents`}`);
+        return this.files(`mimeType='${FOLDER}' and ${shared ? 'sharedWithMe' : `'${quote(id)}' in parents`}`, shared ? [] : [id]);
     }
 }
 
@@ -80,9 +112,11 @@ export class DriveFileStore implements FileStore {
     private listings = new Map<string, DriveFile[]>();
     private downloads = new Map<string, {generation?: string; resource: FileResource}>();
     readonly readOnly: boolean;
+    readonly anonymous: boolean;
 
     private constructor(private client: DriveClient, readonly root: DriveFile) {
-        this.readOnly = root.capabilities?.canEdit === false && root.capabilities?.canAddChildren === false;
+        this.anonymous = client.anonymous;
+        this.readOnly = this.anonymous || (root.capabilities?.canEdit === false && root.capabilities?.canAddChildren === false);
     }
 
     static async open(client: DriveClient, id: string): Promise<DriveFileStore> {
@@ -138,8 +172,17 @@ export class DriveFileStore implements FileStore {
         const cached = this.downloads.get(file.id);
         if (cached && file.version && cached.generation === file.version) return cached.resource;
         const {file: current, etag} = await this.client.metadata(file.id);
-        const parent = await this.resolve(directoryOf(path));
-        if (current.trashed || current.name !== file.name || !current.parents?.includes(parent.id)) throw new StorageError(404, 'Файл перемещён или удалён');
+        if (current.trashed || current.name !== file.name) throw new StorageError(404, 'Файл перемещён или удалён');
+        // Anonymous files.get can omit parents even though files.list includes
+        // the file. Verify membership with a fresh scoped list in that case.
+        const hiddenParents = this.anonymous && current.parents === undefined;
+        const parent = await this.resolve(directoryOf(path), hiddenParents);
+        let inParent = current.parents?.includes(parent.id) ?? false;
+        if (hiddenParents) {
+            const matches = (await this.children(parent, true)).filter(child => child.name === file.name);
+            inParent = matches.length === 1 && matches[0]!.id === current.id;
+        }
+        if (!inParent) throw new StorageError(404, 'Файл перемещён или удалён');
         const response = await this.client.request(this.client.url('files/' + encodeURIComponent(file.id), {alt: 'media', supportsAllDrives: 'true'}));
         const resource = {blob: await response.blob(), version: JSON.stringify({id: current.id, generation: current.version, etag})};
         this.downloads.set(file.id, {generation: current.version, resource});
@@ -186,14 +229,18 @@ export class DriveFileStore implements FileStore {
     }
 }
 
-export function driveFolderId(value: string): string {
+export function driveFolderLocation(value: string): {id: string; resourceKey?: string} {
     const trimmed = value.trim();
-    if (/^[A-Za-z0-9_-]+$/.test(trimmed)) return trimmed;
+    if (/^[A-Za-z0-9_-]+$/.test(trimmed)) return {id: trimmed};
     try {
         const url = new URL(trimmed);
         if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') throw new Error();
         const id = url.pathname.match(/\/folders\/([A-Za-z0-9_-]+)/)?.[1];
-        if (id) return id;
+        const resourceKey = url.searchParams.get('resourcekey');
+        if (resourceKey && !/^[\w-]+$/.test(resourceKey)) throw new Error();
+        if (id) return {id, ...(resourceKey ? {resourceKey} : {})};
     } catch { /* Report a clear folder URL error below. */ }
     throw new Error('Вставьте ссылку на папку Google Drive или её ID');
 }
+
+export function driveFolderId(value: string): string { return driveFolderLocation(value).id; }

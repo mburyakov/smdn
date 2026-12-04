@@ -1,4 +1,4 @@
-import {DriveClient, driveFolderId, type DriveFile} from './drive.js';
+import {DriveClient, driveFolderLocation, type DriveFile} from './drive.js';
 
 /** A folder browser using the same OAuth token as file access; no Picker API key. */
 export function chooseDriveFolder(client: DriveClient, initialId?: string): Promise<DriveFile | undefined> {
@@ -42,7 +42,11 @@ export function chooseDriveFolder(client: DriveClient, initialId?: string): Prom
         dialog.querySelector<HTMLButtonElement>('#drive-shared-files')!.onclick = () => { void show('root', true); };
         dialog.querySelector<HTMLFormElement>('#drive-folder-form')!.onsubmit = event => {
             event.preventDefault();
-            try { void show(driveFolderId(input.value)); }
+            try {
+                const folder = driveFolderLocation(input.value);
+                if (folder.resourceKey) client.setResourceKey(folder.id, folder.resourceKey);
+                void show(folder.id);
+            }
             catch (error) { status.textContent = (error as Error).message; }
         };
         choose.onclick = () => { selected = current; dialog.close(); };

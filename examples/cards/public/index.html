@@ -15,6 +15,7 @@
     <div class="breadcrumb"><a id="workspace-name" href="/">Пространство</a><span>/</span><select id="file-name" class="file-picker" aria-label="Файл проекта" disabled><option>Загрузка…</option></select></div>
     <div class="storage-controls">
         <button id="open-drive" type="button" disabled>Google Drive</button>
+        <button id="open-public-drive" type="button" disabled>Открыть по ссылке</button>
         <button id="change-drive-folder" type="button" hidden>Выбрать папку</button>
         <button id="leave-drive" type="button" hidden>Отключить</button>
     </div>
@@ -79,6 +80,16 @@
 </main>
 <footer class="workspace-footer"><span>Markdown — источник истины</span><span id="updated-at">Ожидаем файл</span></footer>
 <div id="toast" class="toast" role="status" hidden></div>
+<dialog id="public-drive-dialog" aria-labelledby="public-drive-title">
+    <h2 id="public-drive-title">Открыть папку без входа</h2>
+    <p>Папка должна быть доступна всем, у кого есть ссылка.</p>
+    <form id="public-drive-form">
+        <label for="public-drive-url">Ссылка на папку Google Drive или её ID</label>
+        <input id="public-drive-url" type="text" autocomplete="off" required placeholder="https://drive.google.com/drive/folders/…">
+        <p id="public-drive-error" role="status"></p>
+        <div class="drive-folder-actions"><button id="public-drive-cancel" type="button">Отмена</button><button type="submit">Открыть</button></div>
+    </form>
+</dialog>
 <dialog id="drive-folders" aria-labelledby="drive-folders-title">
     <h2 id="drive-folders-title">Выберите папку Google Drive</h2>
     <div class="drive-folder-roots"><button id="drive-my-files" type="button">Мой диск</button><button id="drive-shared-files" type="button">Доступные мне</button></div>
