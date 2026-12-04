@@ -9,6 +9,7 @@ export interface ReadOptions {within?: string}
 /** Storage knows bytes and opaque versions, never Markdown or cards. */
 export interface FileStore {
     readonly readOnly?: boolean;
+    readonly refreshIntervalMs?: number;
     list(directory: string): Promise<Directory>;
     read(path: string, options?: ReadOptions): Promise<FileResource>;
     write(path: string, content: string, version: string | null): Promise<FileResource>;

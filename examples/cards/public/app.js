@@ -1,6 +1,10 @@
 import {Workspace, SaveConflict} from '../workspace.ts';
 import {openFileStore} from '../storage.ts';
 import {Resources} from '../resources.ts';
+import {StorageError} from '../storage.ts';
+import {DriveAuth} from '../drive-auth.ts';
+import {DriveClient, DriveFileStore} from '../drive.ts';
+import {chooseDriveFolder} from '../drive-picker.ts';
 
 const $ = selector => document.querySelector(selector);
 const documentView = $('#document-content');
@@ -8,10 +12,20 @@ const documentScroll = $('#document-scroll');
 const inspectorScroll = $('#inspector-scroll');
 const search = $('#search');
 const editor = $('#markdown-editor');
-let currentFile = new URLSearchParams(location.search).get('file') ?? '';
+const initialQuery = new URLSearchParams(location.search);
+let driveRootId = initialQuery.get('drive') ?? '';
+let pendingDrive = !!driveRootId;
+let currentFile = initialQuery.get('file') ?? '';
+let storageEpoch = 0;
+let changingWorkspace = false;
+let connectingDrive = false;
+let driveAuth;
+let driveClient;
+let pollTimer;
 const fileUrl = file => {
     const url = new URL('./index.html', location.href);
     url.searchParams.set('file', file);
+    if (driveRootId) url.searchParams.set('drive', driveRootId);
     return url.pathname + url.search;
 };
 const linkFile = link => new URL(link.href).searchParams.get('file');
@@ -23,8 +37,9 @@ catch (error) {
     $('#error').textContent = `Не удалось открыть хранилище: ${error.message}`;
     throw error;
 }
-const workspace = new Workspace(store);
-const resources = new Resources(store);
+const initialStore = store;
+let workspace = new Workspace(store);
+let resources = new Resources(store);
 let sourceObjectUrl;
 let sourceVersion;
 $('#workspace-name').href = new URL(store.readOnly ? './index.html' : './files/', location.href).href;
@@ -60,6 +75,7 @@ let byId = new Map();
 let selectedId;
 let currentDocument;
 let fileError = '';
+let driveError = '';
 let navigationError = '';
 let matches = [];
 let toastTimer;
@@ -97,7 +113,7 @@ function node(tag, className, text) {
 }
 
 function showError() {
-    const message = [previewError || fileError, navigationError].filter(Boolean).join('\n');
+    const message = [previewError || fileError, driveError, navigationError].filter(Boolean).join('\n');
     $('#error').hidden = !message;
     $('#error').textContent = message;
 }
@@ -240,18 +256,39 @@ function navigateToHash() {
 document.addEventListener('click', event => {
     const link = event.target.closest('a[data-card-target]');
     if (!link || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    const occurrence = byId.get(link.closest('[data-card-id]')?.dataset.cardId);
-    if (occurrence?.use?.targetId === link.dataset.cardTarget && occurrence.url === '/' + (linkFile(link) ?? '').split('/').map(encodeURIComponent).join('/') + link.hash) {
-        event.preventDefault();
-        selectCard(occurrence.id);
-        return;
-    }
     if (linkFile(link) !== currentFile) return;
     event.preventDefault();
     if (location.hash !== link.hash) history.pushState(null, '', link.pathname + link.search + link.hash);
     navigateToHash();
 });
+// Keep the OAuth token in memory when following links to another document.
+// This also handles ordinary Markdown links and the inspector's source link.
+document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || link.target === '_blank') return;
+    const target = new URL(link.href);
+    if (target.origin !== location.origin || target.pathname !== new URL('./index.html', location.href).pathname) return;
+    if ((target.searchParams.get('drive') ?? '') !== driveRootId) return;
+    const file = target.searchParams.get('file');
+    if (!file) return;
+    event.preventDefault();
+    if (file === currentFile) {
+        history.pushState(null, '', target.pathname + target.search + target.hash);
+        navigateToHash();
+    } else void openDocument(file, target.hash);
+});
 window.addEventListener('hashchange', navigateToHash);
+window.addEventListener('popstate', () => {
+    const query = new URLSearchParams(location.search);
+    if ((query.get('drive') ?? '') !== driveRootId) {
+        if (mayLeave()) location.reload();
+        else history.pushState(null, '', fileUrl(currentFile));
+        return;
+    }
+    const file = query.get('file');
+    if (file && file !== currentFile) void openDocument(file, location.hash, false);
+    else navigateToHash();
+});
 
 function updateSearch() {
     const query = search.value.trim().toLocaleLowerCase();
@@ -488,7 +525,7 @@ editor.addEventListener('input', () => {
 for (const event of ['click', 'keyup', 'select', 'selectionchange']) editor.addEventListener(event, updateEditorSelection);
 
 async function saveDocument() {
-    if (store.readOnly || !isDirty() || saving || hasConflict()) return;
+    if (changingWorkspace || store.readOnly || !isDirty() || saving || hasConflict()) return;
     const text = editor.value;
     const source = text.replace(/\n/g, lineEnding);
     saving = true;
@@ -534,33 +571,189 @@ window.addEventListener('beforeunload', event => {
 $('#file-name').addEventListener('change', event => {
     const file = event.target.value;
     event.target.value = currentFile;
-    if (file !== currentFile) location.assign(fileUrl(file));
+    if (file !== currentFile) void openDocument(file);
 });
+
+function mayLeave() {
+    if (saving || changingWorkspace) { notify('Дождитесь завершения операции'); return false; }
+    return !isDirty() || confirm('В редакторе есть несохранённый текст. Продолжить без сохранения?');
+}
+
+function showStorageError(error) {
+    $('#connection').dataset.state = 'offline';
+    $('#connection span').textContent = error instanceof StorageError && error.status === 401 ? 'Войдите в Google снова' : 'Нет связи с файлами';
+    fileError = error.message;
+    showError();
+    updateDriveButtons();
+}
+
+function resetDocument(snapshot) {
+    cancelPreview();
+    currentFile = snapshot.file;
+    latestSnapshot = undefined;
+    currentDocument = undefined;
+    editorReady = false;
+    baseText = ''; baseRevision = null; renderedText = undefined;
+    cards = []; byId = new Map(); selectedId = undefined; editorCardId = undefined;
+    fileError = navigationError = previewError = saveError = '';
+    sourceVersion = undefined;
+    if (sourceObjectUrl) URL.revokeObjectURL(sourceObjectUrl);
+    sourceObjectUrl = undefined;
+    editor.value = ''; editor.disabled = true;
+    documentView.replaceChildren();
+    documentScroll.scrollTop = inspectorScroll.scrollTop = 0;
+    receiveSnapshot(snapshot);
+}
+
+async function openDocument(file, hash = '', push = true) {
+    if (!mayLeave()) {
+        if (!push) history.pushState(null, '', fileUrl(currentFile));
+        return;
+    }
+    changingWorkspace = true;
+    editor.disabled = true;
+    const epoch = ++storageEpoch;
+    refreshing = undefined;
+    try {
+        const snapshot = await workspace.refresh(file);
+        if (epoch !== storageEpoch) return;
+        if (push) history.pushState(null, '', fileUrl(snapshot.file) + hash);
+        resetDocument(snapshot);
+        navigateToHash();
+    } catch (error) {
+        // Keep the address consistent with the document if history navigation
+        // failed; the existing editor buffer stays intact.
+        history.replaceState(null, '', fileUrl(currentFile));
+        showStorageError(error);
+    } finally { changingWorkspace = false; editor.disabled = !editorReady; schedulePoll(); }
+}
+
+async function activateStore(nextStore, folder, file, hash = '') {
+    if (!mayLeave()) return;
+    changingWorkspace = true; editor.disabled = true;
+    const epoch = ++storageEpoch;
+    refreshing = undefined;
+    clearTimeout(pollTimer);
+    try {
+        const nextWorkspace = new Workspace(nextStore);
+        const snapshot = await nextWorkspace.refresh(file);
+        if (epoch !== storageEpoch) return;
+        resources.dispose();
+        store = nextStore; workspace = nextWorkspace; resources = new Resources(store);
+        driveRootId = folder?.id ?? ''; pendingDrive = false; driveError = '';
+        $('#drive-gate').hidden = true;
+        $('#workspace-name').href = folder ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(folder.id) : new URL(store.readOnly ? './index.html' : './files/', location.href).href;
+        $('#workspace-name').target = folder ? '_blank' : '_self';
+        $('#workspace-name').rel = 'noopener';
+        const address = fileUrl(snapshot.file) + hash;
+        if (address !== location.pathname + location.search + location.hash) history.pushState(null, '', address);
+        resetDocument(snapshot);
+        if (folder) {
+            try { localStorage.setItem('smdn-drive-folder', JSON.stringify({id: folder.id, name: folder.name})); } catch {}
+        }
+        $('#connection').dataset.state = 'online';
+        $('#connection span').textContent = folder ? 'Google Drive подключён' : store.readOnly ? 'Пример загружен' : 'Следим за файлами';
+    } catch (error) { showStorageError(error); }
+    finally { changingWorkspace = false; editor.disabled = !editorReady; updateDriveButtons(); schedulePoll(); }
+}
+
+function updateDriveButtons() {
+    const active = store instanceof DriveFileStore;
+    $('#open-drive').hidden = active && !!driveAuth?.connected;
+    $('#open-drive').disabled = connectingDrive || changingWorkspace || !driveAuth;
+    if (!driveAuth && !$('#open-drive').title) $('#open-drive').title = 'Для подключения задайте GOOGLE_CLIENT_ID при сборке сайта';
+    $('#open-drive').textContent = active ? 'Войти снова' : 'Google Drive';
+    $('#change-drive-folder').hidden = !active;
+    $('#change-drive-folder').disabled = connectingDrive || changingWorkspace;
+    $('#leave-drive').hidden = !active && !pendingDrive;
+    $('#leave-drive').disabled = connectingDrive || changingWorkspace;
+}
+
+async function connectDrive(changeFolder = false) {
+    if (!driveAuth) { notify('Подключение Google Drive не настроено для этого сайта'); return; }
+    if (connectingDrive || changingWorkspace) return;
+    connectingDrive = true; driveError = ''; showError(); updateDriveButtons();
+    try {
+        if (!driveAuth.connected) {
+            await driveAuth.initialize();
+            await driveAuth.signIn();
+        }
+        if (store instanceof DriveFileStore && !changeFolder) {
+            await refreshWorkspace();
+            return;
+        }
+        if (pendingDrive && !changeFolder) {
+            const next = await DriveFileStore.open(driveClient, driveRootId);
+            await activateStore(next, next.root, currentFile || undefined, location.hash);
+            return;
+        }
+        let remembered;
+        try { remembered = JSON.parse(localStorage.getItem('smdn-drive-folder') ?? 'null')?.id; } catch {}
+        const folder = await chooseDriveFolder(driveClient, driveRootId || remembered);
+        if (folder) await activateStore(await DriveFileStore.open(driveClient, folder.id), folder);
+    } catch (error) {
+        if (error.message !== 'Вход отменён') { driveError = error.message; showError(); }
+    } finally { connectingDrive = false; updateDriveButtons(); schedulePoll(); }
+}
+
+$('#open-drive').addEventListener('click', () => { void connectDrive(); });
+$('#change-drive-folder').addEventListener('click', () => { void connectDrive(true); });
+$('#leave-drive').addEventListener('click', async () => {
+    await activateStore(initialStore);
+    if (!(store instanceof DriveFileStore)) driveAuth?.disconnect();
+    updateDriveButtons();
+});
+
+async function initializeDrive() {
+    try {
+        const response = await fetch(new URL('./google.json', location.href), {cache: 'no-store'});
+        if (!response.ok) throw new Error('Не удалось загрузить настройки Google');
+        const config = await response.json();
+        if (config.clientId) {
+            driveAuth = new DriveAuth(config.clientId);
+            driveClient = new DriveClient(() => driveAuth.accessToken(), fetch, () => { driveAuth.disconnect(); updateDriveButtons(); });
+            void driveAuth.initialize().catch(() => {});
+            if (pendingDrive && driveAuth.connected) await connectDrive();
+        }
+    } catch (error) { $('#open-drive').title = error.message; }
+    updateDriveButtons();
+}
 
 let refreshing;
 function refreshWorkspace() {
+    if (pendingDrive || changingWorkspace) return Promise.resolve();
+    if (store instanceof DriveFileStore && !driveAuth?.connected) {
+        showStorageError(new StorageError(401, 'Сессия Google истекла. Подключитесь снова; черновик сохранён.'));
+        return Promise.resolve();
+    }
     if (refreshing) return refreshing;
-    refreshing = workspace.refresh(currentFile || undefined).then(snapshot => {
+    const epoch = storageEpoch;
+    const pending = workspace.refresh(currentFile || undefined).then(snapshot => {
+        if (epoch !== storageEpoch) return;
         if (!currentFile) {
             currentFile = snapshot.file;
             history.replaceState(null, '', fileUrl(currentFile) + location.hash);
         }
         receiveSnapshot(snapshot);
         $('#connection').dataset.state = 'online';
-        $('#connection span').textContent = store.readOnly ? 'Пример загружен' : 'Следим за файлами';
+        $('#connection span').textContent = store instanceof DriveFileStore ? 'Google Drive подключён' : store.readOnly ? 'Пример загружен' : 'Следим за файлами';
+        updateDriveButtons();
     }).catch(error => {
-        $('#connection').dataset.state = 'offline';
-        $('#connection span').textContent = 'Восстанавливаем связь';
-        if (!latestSnapshot) {
-            fileError = `Не удалось открыть файлы: ${error.message}`;
-            showError();
-        }
-    }).finally(() => { refreshing = undefined; });
-    return refreshing;
+        if (epoch !== storageEpoch) return;
+        showStorageError(error);
+    }).finally(() => { if (refreshing === pending) refreshing = undefined; });
+    refreshing = pending;
+    return pending;
+}
+function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (!pendingDrive && (!store.readOnly || store instanceof DriveFileStore)) pollTimer = setTimeout(poll, store.refreshIntervalMs ?? 600);
 }
 async function poll() {
     await refreshWorkspace();
-    if (!store.readOnly) setTimeout(poll, 600);
+    schedulePoll();
 }
-if (!store.readOnly) window.addEventListener('focus', refreshWorkspace);
-void poll();
+window.addEventListener('focus', () => { if (!store.readOnly || store instanceof DriveFileStore) void refreshWorkspace(); });
+$('#drive-gate').hidden = !pendingDrive;
+void initializeDrive();
+if (!pendingDrive) void poll();

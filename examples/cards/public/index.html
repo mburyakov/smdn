@@ -13,10 +13,16 @@
 <header class="topbar">
     <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="13" height="17" rx="2"/><path d="M8 7h12v14H8zM7 8h5M7 12h2"/></svg><span>SMdN</span></div>
     <div class="breadcrumb"><a id="workspace-name" href="/">Пространство</a><span>/</span><select id="file-name" class="file-picker" aria-label="Файл проекта" disabled><option>Загрузка…</option></select></div>
+    <div class="storage-controls">
+        <button id="open-drive" type="button" disabled>Google Drive</button>
+        <button id="change-drive-folder" type="button" hidden>Выбрать папку</button>
+        <button id="leave-drive" type="button" hidden>Отключить</button>
+    </div>
     <a class="source-link" href="#" target="_blank" rel="noopener">Исходник ↗</a>
     <div id="connection" class="connection" role="status"><i></i><span>Подключаемся</span></div>
 </header>
 <div id="error" class="error-banner" role="alert" hidden></div>
+<div id="drive-gate" class="drive-gate" role="status" hidden>Подключите Google Drive, чтобы открыть папку по этой ссылке.</div>
 <main class="workspace">
     <section class="document-pane" aria-labelledby="document-title">
         <div class="pane-heading">
@@ -73,5 +79,14 @@
 </main>
 <footer class="workspace-footer"><span>Markdown — источник истины</span><span id="updated-at">Ожидаем файл</span></footer>
 <div id="toast" class="toast" role="status" hidden></div>
+<dialog id="drive-folders" aria-labelledby="drive-folders-title">
+    <h2 id="drive-folders-title">Выберите папку Google Drive</h2>
+    <div class="drive-folder-roots"><button id="drive-my-files" type="button">Мой диск</button><button id="drive-shared-files" type="button">Доступные мне</button></div>
+    <form id="drive-folder-form"><label for="drive-folder-url">Ссылка на папку или её ID</label><div><input id="drive-folder-url" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/…"><button type="submit">Перейти</button></div></form>
+    <nav id="drive-folder-trail" aria-label="Путь к папке"></nav>
+    <p id="drive-folder-status" role="status"></p>
+    <div id="drive-folder-list"></div>
+    <div class="drive-folder-actions"><button id="drive-folder-cancel" type="button">Отмена</button><button id="drive-folder-choose" type="button" disabled>Открыть эту папку</button></div>
+</dialog>
 </body>
 </html>

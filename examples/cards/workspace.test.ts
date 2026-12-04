@@ -125,3 +125,22 @@ test('two browser models cannot overwrite stale files and a new Markdown file ca
     assert.ok(created.files.includes('new.md'));
     assert.equal((await second.refresh('cards.md')).cards[0]!.name, 'Изменена');
 });
+
+test('explicit use and relations across directories refresh after target edits, renames and deletion', async () => {
+    const store = new MemoryStore();
+    store.put('notes/move.md', '- [Открыть сумку](smdn-ref:../items/bags.md#Сумка "smdn:use")');
+    store.put('items/bags.md', card('Сумка', 'Первое описание.'));
+    const workspace = new Workspace(store);
+    const initial = await workspace.refresh('notes/move.md');
+    assert.match(initial.cards[0]!.inspector!.html, /Первое описание/);
+    store.put('items/bags.md', card('Сумка', 'Обновлённое описание.'));
+    const updated = await workspace.refresh('notes/move.md');
+    assert.equal(updated.sourceRevision, initial.sourceRevision);
+    assert.match(updated.cards[0]!.inspector!.html, /Обновлённое описание/);
+    store.put('items/bags.md', card('Другая сумка'));
+    assert.match((await workspace.refresh('notes/move.md')).cards[0]!.use!.error!, /не найдена/);
+    store.put('items/bags.md', card('Сумка'));
+    assert.ok((await workspace.refresh('notes/move.md')).cards[0]!.inspector);
+    store.files.delete('items/bags.md');
+    assert.equal((await workspace.refresh('notes/move.md')).cards[0]!.inspector, undefined);
+});

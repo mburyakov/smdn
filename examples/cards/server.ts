@@ -74,7 +74,9 @@ export async function startServer(input: string, port = 4173) {
     const server = createServer(async (request, response) => {
         response.setHeader('X-Content-Type-Options', 'nosniff');
         response.setHeader('Cache-Control', 'no-store');
-        response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        // GIS injects its stylesheet; inline JavaScript remains disallowed.
+        response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' blob: data:; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        response.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
         try {
             const url = new URL(request.url ?? '/', 'http://localhost');
             const filesystem = url.pathname.startsWith('/files/');
@@ -120,7 +122,7 @@ export async function startServer(input: string, port = 4173) {
                     return;
                 }
                 const asset = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-                if (!['index.html', 'app.js', 'app.js.map', 'style.css', 'storage.json'].includes(asset)) throw new HttpError(404, 'Файл не найден');
+                if (!['index.html', 'app.js', 'app.js.map', 'style.css', 'storage.json', 'google.json'].includes(asset)) throw new HttpError(404, 'Файл не найден');
                 sendFile(response, await readFile(resolve(assetRoot, asset === 'storage.json' ? 'local-storage.json' : asset)), asset, head);
                 return;
             }

@@ -7,7 +7,7 @@ import {parseReference} from 'smdn/ref';
 import {itemContent} from './content.js';
 import {renderCard, renderDocument} from './render.js';
 import {cardUrl} from './address.js';
-import {directoryOf, resolvePath} from './paths.js';
+import {directoryOf, resolvePath, validatePath} from './paths.js';
 
 export interface Relation {
     target: string;
@@ -56,7 +56,7 @@ export function readRelation(link: MarkdownLink, file: string): Relation {
             if (!relation.type || /[\p{White_Space}\p{Cc}]/u.test(relation.type)) throw new Error('Тип связи должен быть непустым именем без пробелов');
         } else {
             const address = parseReference(link.url);
-            if (address.file !== undefined && resolvePath(file, address.file) !== file) throw new Error(`Файл «${address.file}» не подключён`);
+            if (address.file !== undefined) validatePath(resolvePath(file, address.file));
             if (address.path.length !== 1) throw new Error('В адресной ссылке ожидается имя карточки; символ / кодируется как %2F');
             relation.target = address.path[0]!;
         }
@@ -135,9 +135,11 @@ export function parseCardDocument(source: string, file = 'cards.md'): ParsedCard
             resolved.set(link, relation);
             if (relation.error) continue;
             // Addressed references keep their explicit scope; compact references search siblings.
+            const address = /^smdn-ref:$/i.test(link.url) ? undefined : parseReference(link.url);
+            const targetFile = address?.file === undefined ? file : resolvePath(file, address.file);
             const matches = /^smdn-ref:$/i.test(link.url)
                 ? [...files].filter(([candidate, names]) => directoryOf(candidate) === directoryOf(file) && names.includes(relation.target)).map(([candidate]) => candidate)
-                : names.has(relation.target) ? [file] : [];
+                : files.get(targetFile)?.includes(relation.target) ? [targetFile] : [];
             if (matches.length === 1) {
                 relation.targetId = cardId(relation.target);
                 if (matches[0] !== file) relation.targetUrl = cardUrl(matches[0]!, relation.target);

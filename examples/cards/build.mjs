@@ -3,6 +3,9 @@ import {copyFile, mkdir, readdir, readFile, writeFile, rm} from 'node:fs/promise
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 
+try { process.loadEnvFile(fileURLToPath(new URL('./.env.local', import.meta.url))); }
+catch (error) { if (error.code !== 'ENOENT') throw error; }
+
 await mkdir(new URL('./dist/', import.meta.url), {recursive: true});
 await build({
     absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
@@ -15,6 +18,7 @@ for (const name of ['index.html', 'style.css']) {
 await copyFile(new URL('./public/_headers', import.meta.url), new URL('./dist/_headers', import.meta.url));
 await writeFile(new URL('./dist/storage.json', import.meta.url), JSON.stringify({type: 'static', base: './workspace/'}) + '\n');
 await writeFile(new URL('./dist/local-storage.json', import.meta.url), JSON.stringify({type: 'http', base: './files/'}) + '\n');
+await writeFile(new URL('./dist/google.json', import.meta.url), JSON.stringify({clientId: process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || ''}) + '\n');
 
 // Publish only the demonstration workspace. Local notes never enter dist/.
 const sample = new URL('./workspaces/notes/sample/', import.meta.url);

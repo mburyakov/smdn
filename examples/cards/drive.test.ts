@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {DriveClient, DriveFileStore, driveFolderId, type DriveFile} from './drive.js';
+import {StorageError} from './storage.js';
+import {Workspace, SaveConflict} from './workspace.js';
+
+const FOLDER = 'application/vnd.google-apps.folder';
+const card = (name: string, text = '') => `- [${name}](smdn: "name")${text ? '\n\n  ' + text : ''}`;
+interface StoredFile extends DriveFile {content: string; etag?: string}
+
+/** Small REST double: IDs, duplicate names, pagination and conditional uploads are
+ * independent of the adapter's logical paths and Workspace's Markdown model. */
+class DriveServer {
+    files = new Map<string, StoredFile>();
+    calls: {url: URL; method: string; headers: Headers}[] = [];
+    pageSize = 100;
+    beforeUpdate?: (file: StoredFile) => void;
+    afterCreate?: (file: StoredFile) => void;
+    fail?: {status: number; reason: string};
+    private sequence = 0;
+
+    constructor() { this.add('workspace', 'Личные файлы', '', '', FOLDER); }
+    add(id: string, name: string, parent: string, content = '', mimeType = 'text/markdown') {
+        const file: StoredFile = {id, name, mimeType, parents: [parent], version: '1', etag: '"' + id + '-1"',
+            capabilities: {canEdit: true, canAddChildren: true}, content};
+        this.files.set(id, file);
+        return file;
+    }
+    edit(id: string, content: string) {
+        const file = this.files.get(id)!;
+        file.content = content;
+        file.version = String(Number(file.version) + 1);
+        file.etag = '"' + id + '-' + file.version + '"';
+    }
+    private metadata(file: StoredFile) {
+        const {content: _content, etag: _etag, ...metadata} = file;
+        return metadata;
+    }
+    fetch: typeof fetch = async (input, init = {}) => {
+        const url = new URL(String(input));
+        const method = init.method ?? 'GET';
+        const headers = new Headers(init.headers);
+        this.calls.push({url, method, headers});
+        assert.equal(headers.get('Authorization'), 'Bearer test-token');
+        if (this.fail) return Response.json({error: {message: 'Drive failure', errors: [{reason: this.fail.reason}]}}, {status: this.fail.status});
+        const id = decodeURIComponent(url.pathname.split('/files/')[1] ?? '');
+        if (method === 'POST') {
+            const boundary = headers.get('Content-Type')!.split('boundary=')[1]!;
+            const parts = String(init.body).split('--' + boundary);
+            const metadata = JSON.parse(parts[1]!.split('\r\n\r\n')[1]!.trim()) as DriveFile;
+            const content = parts[2]!.slice(parts[2]!.indexOf('\r\n\r\n') + 4, -2);
+            const created = this.add('created-' + ++this.sequence, metadata.name, metadata.parents![0]!, content);
+            this.afterCreate?.(created);
+            return Response.json({id: created.id});
+        }
+        if (!id) {
+            const query = url.searchParams.get('q')!;
+            const parent = query.match(/^'((?:\\.|[^'])*)' in parents/)?.[1]?.replace(/\\(.)/g, '$1');
+            let files = [...this.files.values()].filter(file => !file.trashed && (!parent || file.parents?.includes(parent)));
+            if (query.startsWith('mimeType=')) files = files.filter(file => file.mimeType === FOLDER);
+            const offset = Number(url.searchParams.get('pageToken') ?? 0);
+            return Response.json({files: files.slice(offset, offset + this.pageSize).map(file => this.metadata(file)),
+                ...(offset + this.pageSize < files.length ? {nextPageToken: String(offset + this.pageSize)} : {})});
+        }
+        const file = this.files.get(id);
+        if (!file) return new Response('Not found', {status: 404});
+        if (method === 'PUT') {
+            assert.ok(url.pathname.startsWith('/upload/drive/v2/files/'));
+            this.beforeUpdate?.(file);
+            if (headers.get('If-Match') !== file.etag) return new Response('Changed', {status: 412});
+            this.edit(id, String(init.body));
+            return Response.json(this.metadata(file));
+        }
+        if (url.searchParams.get('alt') === 'media') return new Response(file.content, {headers: {'Content-Type': file.mimeType}});
+        // Drive v3 supplies no file ETag. v2 supplies it in JSON; neither
+        // endpoint exposes an ETag response header in this browser fixture.
+        return Response.json(url.pathname.startsWith('/drive/v2/') ? {
+            id: file.id, title: file.name, mimeType: file.mimeType, version: file.version,
+            parents: file.parents?.map(id => ({id})), labels: {trashed: file.trashed},
+            capabilities: file.capabilities, etag: file.etag,
+        } : this.metadata(file));
+    };
+    client(unauthorized = () => {}) { return new DriveClient(() => 'test-token', this.fetch, unauthorized); }
+    open() { return DriveFileStore.open(this.client(), 'workspace'); }
+}
+const status = (code: number) => (error: unknown) => error instanceof StorageError && error.status === code;
+
+test('Drive preserves the global receiver required by browser fetch, including explicitly supplied fetch', async context => {
+    context.mock.method(globalThis, 'fetch', async function (this: typeof globalThis, _input: string | URL | Request, init?: RequestInit) {
+        assert.equal(this, globalThis, 'Native fetch requires the Window/Worker receiver');
+        assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
+        return Response.json({files: [{id: 'folder', name: 'Папка', mimeType: FOLDER}]});
+    });
+    for (const client of [new DriveClient(() => 'test-token'), new DriveClient(() => 'test-token', fetch)]) {
+        assert.equal((await client.folders())[0]!.name, 'Папка');
+    }
+});
+
+test('Drive lists nested ordinary files with opaque directory IDs, paginates, and escapes query literals', async () => {
+    const api = new DriveServer();
+    api.pageSize = 2;
+    api.add('folder', 'Одежда', 'workspace', '', FOLDER);
+    api.add('cards', 'cards.md', 'workspace', card('Шарф'));
+    api.add('nested', 'clothes.md', 'folder', card('Шапка'));
+    api.add('shortcut', 'shortcut', 'workspace', '', 'application/vnd.google-apps.shortcut');
+    api.add('native', 'Google doc', 'workspace', '', 'application/vnd.google-apps.document');
+    api.add('slash', 'not/a/path.md', 'workspace');
+    api.add('dot', '..', 'workspace');
+    const store = await api.open();
+    assert.deepEqual((await store.list('')).entries.map(entry => entry.path), ['Одежда', 'cards.md']);
+    assert.equal((await store.list('Одежда')).id, 'folder');
+    assert.equal(await (await store.read('Одежда/clothes.md')).blob.text(), card('Шапка'));
+    assert.ok(api.calls.some(call => call.url.searchParams.has('pageToken')));
+    await api.client().children("folder'\\id");
+    assert.equal(api.calls.at(-1)!.url.searchParams.get('q'), "'folder\\'\\\\id' in parents and trashed=false");
+    await api.client().folders('root', true);
+    assert.equal(api.calls.at(-1)!.url.searchParams.get('q'), `mimeType='${FOLDER}' and sharedWithMe and trashed=false`);
+});
+
+test('Drive supplies sibling use cards and private card photos without public URLs', async () => {
+    const api = new DriveServer();
+    api.add('move', 'move.md', 'workspace', '- [Шарф](smdn-ref: "use")');
+    api.add('clothes', 'clothes.md', 'workspace', card('Шарф', 'Тёплый. ![Фото](front.svg)'));
+    api.add('photos', 'Шарф', 'workspace', '', FOLDER);
+    api.add('photo', 'front.svg', 'photos', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml');
+    const store = await api.open();
+    const snapshot = await new Workspace(store).refresh('move.md');
+    assert.match(snapshot.cards[0]!.inspector!.html, /Тёплый/);
+    assert.match(snapshot.cards[0]!.inspector!.html, /data-media-path="/);
+    const image = await store.read('Шарф/front.svg', {within: 'Шарф'});
+    assert.equal(image.blob.type, 'image/svg+xml');
+    await assert.rejects(store.read('clothes.md', {within: 'Шарф'}), status(403));
+    await assert.rejects(store.read('Шарф/../clothes.md', {within: 'Шарф'}));
+    await assert.rejects(store.read('/clothes.md'));
+    const version = JSON.parse((await store.read('clothes.md')).version) as {id: string};
+    assert.equal(version.id, 'clothes');
+});
+
+test('Drive caches unchanged downloads and observes remote edits, deletion and recovery on refresh', async () => {
+    const api = new DriveServer();
+    api.add('cards', 'cards.md', 'workspace', card('Первая'));
+    const workspace = new Workspace(await api.open());
+    const first = await workspace.refresh();
+    const downloads = () => api.calls.filter(call => call.url.searchParams.get('alt') === 'media').length;
+    await workspace.refresh();
+    assert.equal(downloads(), 1);
+    api.edit('cards', card('Вторая'));
+    const changed = await workspace.refresh();
+    assert.equal(changed.cards[0]!.name, 'Вторая');
+    assert.notEqual(changed.sourceRevision, first.sourceRevision);
+    assert.equal(downloads(), 2);
+    api.files.get('cards')!.trashed = true;
+    assert.equal((await workspace.refresh('cards.md')).source, null);
+    api.files.get('cards')!.trashed = false;
+    assert.equal((await workspace.refresh('cards.md')).cards[0]!.name, 'Вторая');
+});
+
+test('duplicate Drive names are rejected and shortcuts and Google documents cannot be read as files', async () => {
+    const api = new DriveServer();
+    api.add('a', 'cards.md', 'workspace');
+    api.add('b', 'cards.md', 'workspace');
+    const store = await api.open();
+    await assert.rejects(store.list(''), status(409));
+    await assert.rejects(store.read('cards.md'), status(409));
+    api.files.delete('b');
+    api.add('shortcut', 'shortcut', 'workspace', '', 'application/vnd.google-apps.shortcut');
+    api.add('native', 'document', 'workspace', '', 'application/vnd.google-apps.document');
+    await store.list('');
+    await assert.rejects(store.read('shortcut'), status(415));
+    await assert.rejects(store.read('document'), status(415));
+    await assert.rejects(DriveFileStore.open(api.client(), 'a'), status(400));
+});
+
+test('an uncached download verifies that the resolved file has not moved out of its folder', async () => {
+    const api = new DriveServer();
+    api.add('cards', 'cards.md', 'workspace', card('Старая'));
+    const store = await api.open();
+    await store.list('');
+    api.files.get('cards')!.parents = ['elsewhere'];
+    await assert.rejects(store.read('cards.md'), status(404));
+    assert.equal(api.calls.filter(call => call.url.searchParams.get('alt') === 'media').length, 0);
+});
+
+test('Drive saves without ETag headers using the v2 JSON ETag, detects stale versions and refuses replacement IDs', async () => {
+    const api = new DriveServer();
+    api.add('cards', 'cards.md', 'workspace', card('Старая'));
+    const store = await api.open();
+    const original = await store.read('cards.md');
+    assert.equal(JSON.parse(original.version).etag, '"cards-1"');
+    const saved = await store.write('cards.md', card('Новая'), original.version);
+    assert.equal(await saved.blob.text(), card('Новая'));
+    const upload = api.calls.find(call => call.method === 'PUT')!;
+    assert.equal(upload.headers.get('If-Match'), '"cards-1"');
+    assert.equal(upload.url.pathname, '/upload/drive/v2/files/cards');
+    await assert.rejects(store.write('cards.md', 'Lost edit', original.version), status(412));
+    api.files.delete('cards');
+    api.add('replacement', 'cards.md', 'workspace');
+    await assert.rejects(store.write('cards.md', 'Lost edit', saved.version), status(412));
+    await assert.rejects(store.write('cards.md', 'Lost edit', 'not-a-version'), status(412));
+    assert.equal(api.calls.filter(call => call.method === 'PUT').length, 1);
+});
+
+test('a concurrent edit between metadata check and PUT becomes a Workspace SaveConflict', async () => {
+    const api = new DriveServer();
+    api.add('cards', 'cards.md', 'workspace', card('Старая'));
+    const workspace = new Workspace(await api.open());
+    const original = await workspace.refresh();
+    api.beforeUpdate = () => api.edit('cards', card('Правка извне'));
+    await assert.rejects(workspace.save('cards.md', card('Черновик'), original.sourceRevision), (error: unknown) => {
+        assert.ok(error instanceof SaveConflict);
+        assert.equal(error.snapshot.cards[0]!.name, 'Правка извне');
+        return true;
+    });
+    assert.equal(api.files.get('cards')!.content, card('Правка извне'));
+});
+
+test('a missing ETag never falls back to overwriting; read-only folders reject writes', async () => {
+    const api = new DriveServer();
+    delete api.add('cards', 'cards.md', 'workspace').etag;
+    let store = await api.open();
+    await assert.rejects(store.write('cards.md', 'Draft', (await store.read('cards.md')).version), status(409));
+    assert.equal(api.calls.filter(call => call.method === 'PUT').length, 0);
+    api.files.get('workspace')!.capabilities = {canEdit: false, canAddChildren: false};
+    store = await api.open();
+    assert.equal(store.readOnly, true);
+    await assert.rejects(store.write('new.md', 'Draft', null), status(403));
+});
+
+test('Drive creation preserves UTF-8 Markdown and never overwrites an existing name', async () => {
+    const api = new DriveServer();
+    const store = await api.open();
+    const source = card('Новая', 'Многострочный\n  текст.');
+    assert.equal(await (await store.write('new.md', source, null)).blob.text(), source);
+    await assert.rejects(store.write('new.md', 'Lost edit', null), status(412));
+    assert.equal(api.calls.filter(call => call.method === 'POST').length, 1);
+    api.afterCreate = file => { api.add('other-creator', file.name, 'workspace', 'Other edit'); };
+    await assert.rejects(store.write('race.md', source, null), status(409));
+    assert.equal(api.files.get('other-creator')!.content, 'Other edit');
+});
+
+test('Drive invalidates authorization on 401 and distinguishes quota errors from permission errors', async () => {
+    const api = new DriveServer();
+    let unauthorized = 0;
+    const client = api.client(() => unauthorized++);
+    api.fail = {status: 401, reason: 'authError'};
+    await assert.rejects(client.children('workspace'), status(401));
+    assert.equal(unauthorized, 1);
+    api.fail = {status: 403, reason: 'userRateLimitExceeded'};
+    await assert.rejects(client.children('workspace'), status(429));
+    api.fail = {status: 403, reason: 'insufficientFilePermissions'};
+    await assert.rejects(client.children('workspace'), status(403));
+});
+
+test('folder input accepts Drive folder URLs and IDs, rejecting other hosts and file URLs', () => {
+    assert.equal(driveFolderId(' folder-id_123 '), 'folder-id_123');
+    assert.equal(driveFolderId('https://drive.google.com/drive/u/0/folders/folder-id_123?usp=sharing'), 'folder-id_123');
+    for (const value of ['https://other.example/folders/id', 'https://drive.google.com/file/d/id/view', 'http://drive.google.com/drive/folders/id', 'a/b']) {
+        assert.throws(() => driveFolderId(value), /ссылку на папку/);
+    }
+});

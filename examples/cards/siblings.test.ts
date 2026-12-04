@@ -46,3 +46,18 @@ test('duplicate targets are ambiguous even when one is local; drafts replace the
     assert.ok(invalid.cards[0]!.relations[0]!.error);
     assert.equal(invalid.cards[0]!.relations[0]!.targetId, undefined);
 });
+
+test('explicit file references select their catalog across folders and cannot escape the workspace', () => {
+    const name = 'План / 100% #1';
+    const source = card('Начало') + `\n\n  [произвольная подпись](smdn-ref:../other/cards.md#${encodeURIComponent(name)} "smdn:зависит-от")`;
+    const parsed = parseCardDocument(source, 'notes/move.md');
+    const targets = new Map([['notes/move.md', [name]], ['notes/cards.md', [name]], ['other/cards.md', [name]]]);
+    const relation = parsed.render(targets).cards[0]!.relations[0]!;
+    assert.equal(relation.error, undefined);
+    assert.equal(relation.targetUrl, cardUrl('other/cards.md', name));
+    assert.equal(relation.label, 'произвольная подпись');
+    assert.equal(relation.type, 'зависит-от');
+    assert.match(parsed.render().cards[0]!.relations[0]!.error!, /не найдена/);
+    const invalid = readDocument(card('Начало') + '\n\n  [вне](smdn-ref:../../outside.md#X)', 'notes/move.md', targets);
+    assert.match(invalid.cards[0]!.relations[0]!.error!, /за пределами проекта/);
+});

@@ -91,7 +91,7 @@ export class Workspace {
             }
         }));
         this.files = next;
-        const directories = new Set<string>();
+        let changed = false;
         for (const resource of resources) {
             const state = this.state(resource.path);
             if ('error' in resource) {
@@ -107,15 +107,18 @@ export class Workspace {
                     state.snapshot.error = (error as Error).message;
                 }
             }
-            directories.add(directoryOf(resource.path));
+            changed = true;
         }
+        if (!changed) return this.snapshot(selected);
+        // Explicit file references can cross directories. Refresh every parsed
+        // document against one complete index before attaching use inspectors.
         const names = this.names();
-        for (const [path, state] of this.documents) {
-            if (state.parsed && directories.has(directoryOf(path))) state.document = state.parsed.render(names);
+        for (const state of this.documents.values()) {
+            if (state.parsed) state.document = state.parsed.render(names);
         }
         const targets = this.targets();
         for (const [path, state] of this.documents) {
-            if (!state.document || !directories.has(directoryOf(path))) continue;
+            if (!state.document) continue;
             const document = resolveUseCards(state.document, path, targets);
             if (state.snapshot.revision !== state.snapshot.sourceRevision || document.html !== state.snapshot.documentHtml
                 || JSON.stringify(document.cards) !== JSON.stringify(state.snapshot.cards)) {
