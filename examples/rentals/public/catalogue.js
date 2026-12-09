@@ -116,10 +116,11 @@ $('#search').oninput=find;$('#search').onkeydown=event=>{if(event.key==='Enter')
 $('#refresh').onclick=()=>void refresh(true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 setInterval(()=>{if(!document.hidden)void refresh();},30000);
-$('#open-zones').onclick=()=>{if(snapshot)void showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()]});};
+$('#open-zones').onclick=()=>{if(snapshot)void showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()]},openGallery);};
 let galleryUnit,photoIndex=0;
 function showPhoto(index){const photos=galleryUnit.photos;photoIndex=(index+photos.length)%photos.length;const photo=photos[photoIndex];$('#gallery-image').removeAttribute('src');$('#gallery-image').dataset.resource=photo.url;$('#gallery-image').alt=`${galleryUnit.title} — фото ${photoIndex+1}`;$('#gallery-count').textContent=`${photoIndex+1} / ${photos.length}`;hydrate($('#gallery'));}
-document.body.addEventListener('click',event=>{const target=event.target.closest?.('[data-gallery]');if(!target)return;galleryUnit=snapshot?.cards.find(card=>card.unit?.id===target.dataset.gallery)?.unit;if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');$('#gallery').showModal();showPhoto(Number(target.dataset.index));});
+function openGallery(id,index=0){galleryUnit=snapshot?.units.find(unit=>unit.id===id);if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');$('#gallery').showModal();showPhoto(index);}
+document.body.addEventListener('click',event=>{const target=event.target.closest?.('[data-gallery]');if(target)openGallery(target.dataset.gallery,Number(target.dataset.index));});
 $('#gallery-strip').onclick=event=>{const target=event.target.closest('[data-photo]');if(target)showPhoto(Number(target.dataset.photo));};
 $('#close-gallery').onclick=()=>$('#gallery').close();$('#previous-photo').onclick=()=>showPhoto(photoIndex-1);$('#next-photo').onclick=()=>showPhoto(photoIndex+1);
 void refresh();

@@ -170,6 +170,7 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
         viewing_scheduled: '#9333ea',
         viewed: '#168366',
         manual_rejected: '#78716c',
+        short_term: '#db2777',
         unavailable: '#475569'
     };
     const units: Unit[] = result.units.map(unit => {
@@ -200,10 +201,10 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
             viewed: state === 'viewed' || value(m.root, 'object-viewed') === 'true',
             map_color: colors[state] ?? colors.none!,
             map_label: objectLabels[state] ?? state,
-            map_dash: m.certainty === 'confirmed' ? '' : '4 4',
+            map_dash: m.certainty === 'confirmed' && !['area', 'street'].includes(m.precision) ? '' : '4 4',
             map_fill_opacity: m.certainty === 'fake' ? '0.2' : '0.8',
             map_visible: true,
-            map_note: ({
+            map_note: m.certainty === 'confirmed' && m.precision === 'area' ? 'Известен район; точка обозначает район, не адрес квартиры' : m.certainty === 'confirmed' && m.precision === 'street' ? 'Известна улица; точный дом не установлен' : ({
                 confirmed: 'Принятая привязка',
                 unverified: 'Исходная метка не проверена',
                 approximate: 'Приблизительная исходная метка',

@@ -14,6 +14,7 @@ export const objectLabels: Record<string, string> = {
     viewing_scheduled: 'Просмотр согласован',
     viewed: 'Просмотр состоялся',
     manual_rejected: 'Неинтересно вручную',
+    short_term: 'Краткосрочное',
     unavailable: 'Квартира недоступна'
 };
 const publicationLabels: Record<string, string> = {

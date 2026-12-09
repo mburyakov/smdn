@@ -43,6 +43,21 @@ test('direct duplicates retain a closed primary and shared decisions, while publ
     const c = card('three', '[Цепочка](../two/index.md "smdn:duplicate")');
     assert.match(buildCatalogue([a, b, c, sourceCard]).warnings.join(), /цепочек/);
 });
+test('short-term classification belongs to the apartment and does not close an active duplicate', () => {
+    const primary = parseRental(text('[Краткосрочное](smdn: "object-status")').replace('[active](smdn: "status")', '[closed](smdn: "status")'), 'listings/one/index.md', {render: false});
+    const duplicate = card('two', '[Основная](../one/index.md "smdn:duplicate")');
+    const catalogue = buildCatalogue([primary, duplicate, sourceCard]);
+    assert.deepEqual(catalogue.warnings, []);
+    const unit = catalogue.units[0]!;
+    assert.equal(unit.primary_listing_id, 'one');
+    assert.equal(unit.status!.value, 'short_term');
+    assert.equal(unit.filter_status, 'short_term');
+    assert.equal(unit.active, true);
+    assert.equal(unit.source_inactive, false);
+    assert.equal(unit.map_label, 'Краткосрочное');
+    assert.notEqual(unit.map_color, buildCatalogue([card('other'), sourceCard]).units[0]!.map_color);
+    assert.equal(value(duplicate, 'status'), 'active');
+});
 test('changing zone geometry changes membership without changing marker appearance; fake pins never select a zone', () => {
     const a = card('one', '[awaiting_reply](smdn: "object-status") [дом](geo:5,5 "smdn:object-location") [building](smdn: "object-location-precision")');
     const zones = {
@@ -66,6 +81,20 @@ test('changing zone geometry changes membership without changing marker appearan
     const unverified = buildCatalogue([b, sourceCard]).units[0]!;
     assert.equal(unverified.location_certainty, 'unverified');
     assert.deepEqual(unverified.map_coordinates, {latitude: 1, longitude: 1});
+});
+test('a known district reference cannot turn into a precise apartment or confirmed zone membership', () => {
+    const primary = card('one', '[район](geo:5,5 "smdn:object-location") [area](smdn: "object-location-precision") [rejected](smdn: "location-status")', '[Исходная точка](geo:20,20 "smdn:location")');
+    const duplicate = card('two', '[Основная](../one/index.md "smdn:duplicate")', '[Другая исходная точка](geo:30,30 "smdn:location")');
+    const zones = {features: [{properties: {id: 'inside'}, geometry: {type: 'Polygon', coordinates: [[[0,0],[10,0],[10,10],[0,10],[0,0]]]}}]};
+    const result = buildCatalogue([primary, duplicate, sourceCard], new Date(), {zones});
+    assert.deepEqual(result.warnings, []);
+    const unit = result.units[0]!;
+    assert.deepEqual(unit.map_coordinates, {latitude: 5, longitude: 5});
+    assert.equal(unit.location_precision, 'area');
+    assert.deepEqual(unit.zone_ids, []);
+    assert.deepEqual(unit.possible_zone_ids, ['inside']);
+    assert.match(unit.map_note, /район/);
+    assert.notEqual(unit.map_dash, '');
 });
 test('price parsing keeps currency, period and minimum-price qualification', () => {
     assert.deepEqual(price('from €1,800 per month'), {amount: 1800, currency: 'EUR', period: 'month', from: true});
