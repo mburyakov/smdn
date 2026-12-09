@@ -5,7 +5,7 @@ import {DriveClient, DriveFileStore, driveFolderLocation} from '../cards/drive.j
 import {chooseDriveFolder} from '../cards/drive-picker.js';
 import {validatePath} from '../cards/paths.js';
 import {RentalWorkspace} from './workspace.js';
-import {parseRental} from './model.js';
+import {parseRental, isRentalFile} from './model.js';
 import {parseDocument} from './documents.js';
 import {ArchiveFileStore} from './archive-store.js';
 import type {ProgressReporter} from './progress.js';
@@ -26,7 +26,7 @@ function loadImage(image: HTMLImageElement) {
         imageObserver.unobserve(image); observed.delete(image);
         const currentEpoch = epoch, generation = resourceGeneration, token = image.dataset.loadedResource;
         const path = image.dataset.mediaPath ?? decodeURIComponent(image.dataset.resource!.replace(/^\//, ''));
-        const within = image.dataset.mediaRoot ?? (/^(listings|locations)\/[^/]+\//.exec(path)?.[0].slice(0, -1));
+        const within = image.dataset.mediaRoot ?? (/^(listings|locations|buildings|sources)\/[^/]+\//.exec(path)?.[0].slice(0, -1));
         void resources.url(path, within).then(url => {
             if (epoch === currentEpoch && resourceGeneration === generation && image.dataset.loadedResource === token && image.isConnected) image.src = url;
         }, error => {image.alt = 'Фото недоступно'; image.title = error.message; delete image.dataset.loadedResource;});
@@ -115,7 +115,7 @@ export async function loadDocument(file: string) {
     return {...data, readOnly: !!workspaceStore.readOnly};
 }
 export function previewDocument(file: string, source: string) {
-    const rental = /^(listings|locations)\/[^/]+\.md$/.test(file) ? parseRental(source, file, {render: false}) : undefined;
+    const rental = isRentalFile(file) ? parseRental(source, file, {render: false}) : undefined;
     return parseDocument(source, file, rental);
 }
 export async function saveDocument(file: string, source: string, version: string) {await ready; return workspace.save(file, source, version);}
@@ -137,6 +137,7 @@ export function hydrate(container: ParentNode, eager = false) {
         const target = new URL(link.href); let path: string;
         try {path = validatePath(decodeURIComponent(target.pathname.slice(1)));} catch {continue;}
         if (path.endsWith('.md')) {
+            if ((new URL(location.href).searchParams.get('file') ?? '').endsWith('/history.md')) path = path.replace(/^(listings)\/([^/]+)\.md$/, '$1/$2/index.md').replace(/^locations\/([^/]+)\.md$/, 'buildings/$1/index.md');
             // A real app URL also works with middle-click and the context menu,
             // which do not run the regular client-side navigation handler.
             link.href = documentUrl(path, location.href, target.hash);
@@ -144,7 +145,7 @@ export function hydrate(container: ParentNode, eager = false) {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault(); openDocument(path, target.hash);
             };
-        } else if (path.startsWith('listings/') || path.startsWith('locations/') || path.startsWith('index/')) {
+        } else if (path.startsWith('listings/') || path.startsWith('locations/') || path.startsWith('buildings/') || path.startsWith('sources/') || path.startsWith('index/')) {
             link.onclick = event => {
                 event.preventDefault(); const tab = window.open('about:blank', '_blank'); if (tab) tab.opener = null;
                 void resources.url(path).then(url => {if (tab && epoch === currentEpoch) tab.location.href = url; else tab?.close();}, error => {tab?.close(); showError(error);});

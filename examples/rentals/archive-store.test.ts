@@ -148,3 +148,14 @@ test('ZIP loading reports verification and document progress, then prepares the 
     assert(updates.some(p => p.phase === 'documents' && p.completed === 2 && p.total === 2));
     assert.equal(updates.at(-1)!.phase, 'render');
 });
+
+test('editing lazy history leaves the initial archive unchanged', async () => {
+    const source = await fixture(), store = new ArchiveFileStore(source);
+    source.put('listings/123/history.md', '# История\n');
+    await store.list('');
+    const before = await source.files.get(archiveName)!.arrayBuffer();
+    const history = await store.read('listings/123/history.md');
+    await store.write('listings/123/history.md', '# История\n\nУточнение.', history.version);
+    assert.deepEqual(source.writes, ['listings/123/history.md']);
+    assert.deepEqual(await source.files.get(archiveName)!.arrayBuffer(), before);
+});

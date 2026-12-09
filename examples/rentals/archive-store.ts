@@ -59,6 +59,7 @@ export class ArchiveFileStore implements FileStore {
     async write(path: string, content: string, version: string | null): Promise<FileResource> {
         validatePath(path);
         if (this.source.readOnly) throw new StorageError(405, 'Хранилище доступно только для чтения');
+        if (path.endsWith('/history.md') || path === 'history.md') return this.source.write(path, content, version);
         if (!this.files) return this.source.write(path, content, version);
         if (!this.source.writeBlob) throw new StorageError(405, 'Хранилище не поддерживает сохранение ZIP');
         // Check both the current snapshot and the readable source before any write.

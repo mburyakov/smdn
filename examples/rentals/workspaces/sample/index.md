@@ -1,26 +1,19 @@
-# Каталог аренды · пример
+# Квартиры
 
-Подборки — Markdown-документы. Их состав и порядок обновляет служебный скрипт.
+Подборки — сохранённые результаты запросов.
 
-## Подборки
-
-- [Район у моря](collections/zone1.md) — 1
-- [Центральный район](collections/zone2.md) — 0
-- [Карта актуальных предложений](collections/map.md) — 2
-- [Предложения времени просмотра](collections/viewings.md) — 0
-- [Ждём ответа](collections/awaiting_reply.md) — 1
-- [Нужно ответить](collections/needs_reply.md) — 0
-- [Был просмотр](collections/viewed.md) — 1
-- [Неинтересно](collections/not_interested.md) — 1
-- [Неактуально](collections/unavailable.md) — 0
 - [Все квартиры](collections/archive.md) — 2
+- [Не проходят критерии](collections/automatic-rejected.md) — 0
+- [Ждём ответа](collections/awaiting_reply.md) — 1
+- [Карта актуальных предложений](collections/map.md) — 2
+- [Нужно ответить](collections/needs_reply.md) — 0
+- [Неинтересно вручную](collections/not_interested.md) — 1
+- [Неактуально](collections/unavailable.md) — 0
+- [Были просмотры](collections/viewed.md) — 1
+- [Согласованные просмотры](collections/viewings.md) — 0
+- [Район у моря](collections/zone1.md) — 1
+- [Центральный район](collections/zone2.md) — 2
 
-## Рабочие материалы
-
-[Статистика отбора](collections/statistics.md)
-
-[Рабочие заметки](notes.md)
-
-Обновлено: 2026-12-08.
+[Критерии](rules.md)
 
 [smdn-collections]: smdn:generated

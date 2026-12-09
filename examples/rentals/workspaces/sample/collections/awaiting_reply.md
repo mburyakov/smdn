@@ -1,11 +1,11 @@
 # Ждём ответа
 
-[Главная](../index.md) · [Все квартиры](archive.md)
+Статус: [awaiting_reply](smdn: "query-status").
 
+## Results
 
+Квартир: **1**.
 
-Квартир: **1**. Состав и порядок обновляет служебный скрипт.
-
-- [Комплекс у моря · 2 сп. · 1 400 €–1 500 € · Ждём ответа · 123, agency-42](smdn-ref:../listings/123.md#123 "use")
+- [Комплекс у моря](../listings/123/index.md "smdn:use")
 
 [smdn-collections]: smdn:generated

@@ -1,3 +1,7 @@
+# История · agency-42
+
+Состояние до перехода на новую схему. Прежние значения и обновления сохранены полностью.
+
 - [agency-42](smdn: "id") [listing](smdn: "type")
   [EUR](smdn: "currency")
   [Предложение агентства](smdn: "title") [1500](smdn: "price") [2](smdn: "bedrooms")

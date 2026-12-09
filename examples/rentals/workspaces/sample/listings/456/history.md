@@ -1,3 +1,7 @@
+# История · 456
+
+Состояние до перехода на новую схему. Прежние значения и обновления сохранены полностью.
+
 - [456](smdn: "id") [listing](smdn: "type")
   [EUR](smdn: "currency") [#296fca](smdn: "map-color") [Центральный район](smdn: "map-label")
   [Квартира после просмотра](smdn: "title") [1700](smdn: "price") [1](smdn: "bedrooms")

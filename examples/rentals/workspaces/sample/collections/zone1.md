@@ -1,11 +1,11 @@
 # Район у моря
 
-[Главная](../index.md) · [Все квартиры](archive.md)
+Актуальные: [да](smdn: "query-active"). Зона: [zone1](smdn: "query-zone").
 
-Активные предложения.
+## Results
 
-Квартир: **1**. Состав и порядок обновляет служебный скрипт.
+Квартир: **1**.
 
-- [Комплекс у моря · 2 сп. · 1 400 €–1 500 € · Ждём ответа · 123, agency-42](smdn-ref:../listings/123.md#123 "use")
+- [Комплекс у моря](../listings/123/index.md "smdn:use")
 
 [smdn-collections]: smdn:generated

@@ -9,7 +9,7 @@ export async function buildArchive(folder: string) {
     const root = resolve(folder), files: Record<string, Uint8Array> = Object.create(null), versions: Record<string, string> = Object.create(null);
     async function walk(directory: string) {
         for (const entry of (await readdir(directory, {withFileTypes: true})).sort((a, b) => a.name.localeCompare(b.name))) {
-            if (entry.name.startsWith('.') || entry.name === 'legacy' || entry.name === archiveName || entry.name === manifestName) continue;
+            if (entry.name.startsWith('.') || ['legacy', 'updates', 'history.md'].includes(entry.name) || entry.name === archiveName || entry.name === manifestName) continue;
             const absolute = resolve(directory, entry.name), path = relative(root, absolute).split('\\').join('/');
             if (entry.isSymbolicLink()) throw new Error('Символическая ссылка в workspace: ' + path);
             if (entry.isDirectory()) await walk(absolute);

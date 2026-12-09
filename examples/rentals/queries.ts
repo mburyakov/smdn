@@ -1,0 +1,39 @@
+import {assertValid, plainText} from 'smdn/ann';
+import {parseAnnotations} from 'smdn/adapters/markdown-it';
+import {resolvePath} from '../cards/paths.js';
+import type {Criteria} from './model.js';
+
+export function readCriteria(source: string): Criteria {
+    const annotations = assertValid(parseAnnotations(source)).annotations;
+    const first = (name: string) => annotations.find(a => a.name === name);
+    return {
+        maximumPrice: first('maximum-price') ? plainText(first('maximum-price')!) : undefined,
+        excludeFloor: annotations.filter(a => a.name === 'exclude-floor').map(plainText),
+        areaPattern: first('area-pattern') ? plainText(first('area-pattern')!) : undefined,
+        timeZone: first('time-zone') ? plainText(first('time-zone')!) : 'UTC'
+    };
+}
+
+export function readQuery(source: string, file: string) {
+    const annotations = assertValid(parseAnnotations(source.split(/^## Results\s*$/m)[0]!)).annotations;
+    const first = (name: string) => annotations.find(a => a.name === 'query-' + name);
+    const text = (name: string) => first(name) ? plainText(first(name)!) : '';
+    const yes = (name: string) => ['true', 'да'].includes(text(name).toLowerCase());
+    const sourceLink = first('source');
+    return {
+        enabled: annotations.some(a => a.name.startsWith('query-')),
+        active: yes('active'),
+        rejected: yes('automatic-rejected'),
+        bedrooms: text('bedrooms'),
+        source: sourceLink?.url ? resolvePath(file, decodeURIComponent(sourceLink.url)) : '',
+        zone: text('zone'),
+        status: text('status'),
+        viewed: yes('viewed'),
+        viewings: yes('viewings'),
+        unknown: yes('unknown-location'),
+        criteria: yes('criteria'),
+        region: yes('region'),
+        sort: text('sort'),
+        months: text('available-within-months') ? Number(text('available-within-months')) : undefined
+    };
+}

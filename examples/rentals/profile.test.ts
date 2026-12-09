@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {buildCatalogue, parseRental, value} from './model.js';
+import {price} from './profile.js';
+import {buildArchive} from './pack.js';
+import {decodeArchive} from './archive-format.js';
+import {RentalWorkspace} from './workspace.js';
+import {type FileEntry, type FileStore, StorageError} from '../cards/storage.js';
+
+const sourceCard = parseRental('# Example\n\n[Сайт](https://example.org)\n', 'sources/example/index.md', {render: false});
+const text = (summary = '', body = '', comments = '') => `# Квартира\n\n[Example](../../sources/example/index.md "smdn:source"). [active](smdn: "status").\n\n${summary}\n\n### [Объявление](https://example.org/1 "smdn:url")\n\n[EUR 1800 per month](smdn: "price"). [2](smdn: "bedrooms").\n\n${body}\n\n### Comments\n\n${comments}\n`;
+const card = (id: string, summary = '', body = '', comments = '') => parseRental(text(summary, body, comments), `listings/${id}/index.md`, {render: false});
+test('current summary, source content and comments have independent scopes; identity follows layout', () => {
+    const r = card('one', '[awaiting_reply](smdn: "object-status")', 'Адрес: [Пафос](smdn: "address"). ![Фото](images/a.webp)', 'В старом сообщении цена [EUR 900](smdn: "price"). [closed](smdn: "status").');
+    assert.equal(r.id, 'one');
+    assert.equal(value(r, 'status'), 'active');
+    assert.equal(value(r, 'price'), 'EUR 1800 per month');
+    assert.equal(r.photos[0]!.key, 'listings/one/images/a.webp');
+    assert.equal(r.html, '');
+    assert.throws(() => card('one', '[zone1](smdn: "section")'), /section/);
+    assert.throws(() => card('one', '[EUR 1000](smdn: "price")'), /текст источника/);
+    assert.throws(() => card('one', '', '[closed](smdn: "status")'), /summary/);
+});
+test('direct duplicates retain a closed primary and shared decisions, while publication prices stay separate', () => {
+    const a = card('one', '[manual_rejected](smdn: "object-status"). [Просмотр состоялся](smdn: "object-viewed"). [дом](geo:5,5 "smdn:object-location"). [building](smdn: "object-location-precision").');
+    a.properties.status = 'closed';
+    const b = card('two', '[Основная](../one/index.md "smdn:duplicate")', '[Метка](geo:1,1 "smdn:location")');
+    b.properties.price = 'EUR 1700 per month';
+    const result = buildCatalogue([a, b, sourceCard]);
+    const unit = result.units[0]!;
+    assert.deepEqual(result.warnings, []);
+    assert.equal(result.units.length, 1);
+    assert.equal(unit.primary_listing_id, 'one');
+    assert.equal(unit.status!.value, 'manual_rejected');
+    assert.equal(unit.viewed, true);
+    assert.equal(unit.active, true);
+    assert.deepEqual(unit.coordinates, {latitude: 5, longitude: 5});
+    assert.equal(unit.publications.find(p => 'id' in p && p.id === 'two')!.price, 1700);
+    assert.throws(() => card('two', '[Основа](../one/index.md "smdn:duplicate") [viewed](smdn: "object-status")'), /основной/);
+    const c = card('three', '[Цепочка](../two/index.md "smdn:duplicate")');
+    assert.match(buildCatalogue([a, b, c, sourceCard]).warnings.join(), /цепочек/);
+});
+test('changing zone geometry changes membership without changing marker appearance; fake pins never select a zone', () => {
+    const a = card('one', '[awaiting_reply](smdn: "object-status") [дом](geo:5,5 "smdn:object-location") [building](smdn: "object-location-precision")');
+    const zones = {
+        features: [{
+            properties: {id: 'custom'},
+            geometry: {type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]}
+        }]
+    };
+    const before = buildCatalogue([a, sourceCard], new Date(), {zones}).units[0]!;
+    const after = buildCatalogue([a, sourceCard], new Date(), {zones: {features: []}}).units[0]!;
+    assert.deepEqual(before.zone_ids, ['custom']);
+    assert.deepEqual(after.zone_ids, []);
+    assert.equal(before.map_color, after.map_color);
+    assert.equal(before.map_label, after.map_label);
+    const b = card('two', '[В море](geo:5,5 "smdn:object-fake-location") [rejected](smdn: "location-status")', '[Источник](geo:1,1 "smdn:location")');
+    const fake = buildCatalogue([b, sourceCard], new Date(), {zones}).units[0]!;
+    assert.equal(fake.location_certainty, 'fake');
+    assert.deepEqual(fake.zone_ids, []);
+    assert.equal(fake.coordinates, null);
+    b.properties['location-status'] = 'unverified';
+    const unverified = buildCatalogue([b, sourceCard]).units[0]!;
+    assert.equal(unverified.location_certainty, 'unverified');
+    assert.deepEqual(unverified.map_coordinates, {latitude: 1, longitude: 1});
+});
+test('price parsing keeps currency, period and minimum-price qualification', () => {
+    assert.deepEqual(price('from €1,800 per month'), {amount: 1800, currency: 'EUR', period: 'month', from: true});
+    assert.equal(price('$1800'), null);
+    assert.equal(price('EUR 1800 USD'), null);
+    assert.equal(price('GBP 300 per week')!.period, 'week');
+    assert.equal(price('JPY 120000 per month')!.currency, 'JPY');
+});
+
+class MemoryStore implements FileStore {
+    files = new Map<string, string>();
+    reads: string[] = [];
+
+    async list(directory: string) {
+        const prefix = directory ? directory + '/' : '';
+        const entries = new Map<string, FileEntry>();
+        for (const path of this.files.keys()) {
+            if (!path.startsWith(prefix)) continue;
+            const rest = path.slice(prefix.length), name = rest.split('/')[0]!;
+            entries.set(name, {name, path: prefix + name, kind: rest.includes('/') ? 'directory' : 'file'});
+        }
+        return {id: directory || 'root', name: 'Test', entries: [...entries.values()]};
+    }
+
+    async read(path: string) {
+        this.reads.push(path);
+        if (!this.files.has(path)) throw new StorageError(404, 'missing');
+        return {version: this.files.get(path)!, blob: new Blob([this.files.get(path)!])};
+    }
+
+    async write(path: string, content: string) {
+        this.files.set(path, content);
+        return this.read(path);
+    }
+}
+
+test('history is fetched only by explicit navigation and is absent from the initial ZIP', async () => {
+    const store = new MemoryStore();
+    store.files.set('index.md', '# Главная');
+    store.files.set('sources/example/index.md', sourceCard.source);
+    store.files.set('listings/one/index.md', text());
+    store.files.set('listings/one/history.md', '# История\n\nПрежняя цена');
+    store.files.set('collections/all.md', '# Выдача\n\n- [Квартира](../listings/one/index.md "smdn:use")');
+    const ws = new RentalWorkspace(store);
+    const view = await ws.refresh('collections/all.md');
+    assert.deepEqual(view.warnings, []);
+    assert.equal(view.units.length, 1);
+    assert.match(view.units[0]!.body_html!, /История/);
+    assert.ok(!store.reads.includes('listings/one/history.md'));
+    assert.ok(!view.files.includes('listings/one/history.md'));
+    await ws.refresh('listings/one/history.md');
+    assert.ok(store.reads.includes('listings/one/history.md'));
+    const root = await mkdtemp(join(tmpdir(), 'rentals-schema-'));
+    try {
+        for (const [file, s] of store.files) {
+            await mkdir(join(root, file, '..'), {recursive: true});
+            await writeFile(join(root, file), s);
+        }
+        await buildArchive(root);
+        const {readFile} = await import('node:fs/promises');
+        const zip = await decodeArchive(await readFile(join(root, 'workspace.zip')));
+        assert.ok(!zip.files['listings/one/history.md']);
+        assert.ok(zip.files['listings/one/index.md']);
+    } finally {
+        await rm(root, {recursive: true, force: true});
+    }
+});
+
+test('a researched floor in Comments affects criteria without adding a source floor', () => {
+    const r = card('one', '', 'Заявлен [3rd](smdn: \"reported-floor\").', 'Уточнили этаж: [Ground floor](smdn: "floor").');
+    assert.equal(value(r, 'floor'), 'Ground floor');
+    assert.equal(r.floorScope, 'object');
+    assert.doesNotMatch(r.listingSource!, /smdn: \"floor\"/);
+    assert.deepEqual(buildCatalogue([r, sourceCard], new Date(), {criteria: {excludeFloor: ['Ground floor']}}).units[0]!.automatic_reasons, ['ground_floor']);
+    assert.throws(() => card('one', '[Ground floor](smdn: "floor")', '', '[1st](smdn: "floor")'), /Повторное/);
+});

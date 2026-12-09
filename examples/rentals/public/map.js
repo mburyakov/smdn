@@ -27,8 +27,11 @@ export async function showMap(data) {
     for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
     for(const units of points.values()) {
         const unit=units[0],point=position(unit);
-        L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)})
-            .bindPopup(`<div class="map-preview-list">${units.length>1?`<p>Квартир в этой точке: ${units.length}</p>`:''}${units.map(mapPreview).join('')}</div>`,{maxWidth:290}).addTo(markers);
+        const source=(unit.source_label||'').match(/[A-ZА-Я]/g)?.slice(0,2).join('')||(unit.source_label||'?').slice(0,1);
+        const uncertainty=unit.location_certainty==='fake'?'×':unit.location_certainty&&unit.location_certainty!=='confirmed'?'?':'';
+        const marker=unit.format==='markdown'?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker',iconSize:[32,32],iconAnchor:[16,16],html:`<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${e(unit.source_label)}"><circle cx="16" cy="16" r="13" fill="${e(unit.map_color)}" stroke="white" stroke-width="2" ${uncertainty?'stroke-dasharray="3 2"':''}/><text x="16" y="20" text-anchor="middle" fill="white" font-size="11" font-weight="bold">${e(source)}</text>${uncertainty?`<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>`:''}</svg>`})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)});
+        marker.bindTooltip(e(`${unit.source_label||''} · ${unit.status_text||'Без решения'} · ${unit.map_note||''}${units.length>1?' · Квартир: '+units.length:''}`));
+        marker.bindPopup(`<div class="map-preview-list">${units.length>1?`<p>Квартир в этой точке: ${units.length}</p>`:''}${units.map(mapPreview).join('')}</div>`,{maxWidth:290}).addTo(markers);
     }
     document.querySelector('#zones-status').textContent=`На карте: ${groups.length} из ${data.units.length}. Без геометки: ${data.units.length-withPoint.length}. Скрыто по данным: ${withPoint.length-groups.length}.`;
     try {
@@ -39,6 +42,7 @@ export async function showMap(data) {
         for(const boundary of zones.uncertain_boundaries||[])L.polyline(boundary.coordinates,featureStyle(boundary)).bindPopup(e(boundary.name)).addTo(boundaries);
         if(area.getBounds().isValid())bounds.extend(area.getBounds());
     }catch(error){document.querySelector('#zones-status').textContent+=` Границы зон недоступны: ${error.message}`;}
+    if(groups.some(u=>u.format==='markdown')){legend.set('uncertainty','<span>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</span>');}
     document.querySelector('#map-legend').innerHTML=[...legend.values()].join('');
     if(bounds.isValid())map.fitBounds(bounds,{padding:[20,20]});
     requestAnimationFrame(()=>map.invalidateSize());

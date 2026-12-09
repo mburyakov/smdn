@@ -112,8 +112,8 @@ test('the same documents work through the local HTTP filesystem and the publishe
         const selection=await workspace.refresh('collections/archive.md');
         assert.equal(selection.units.length, 2);
         assert.equal(selection.warnings.length, 0);
-        const snapshot = await staticStore.read('listings/123.md');
-        await assert.rejects(workspace.save('listings/123.md', source, snapshot.version), /только для чтения/);
+        const snapshot = await staticStore.read('listings/123/index.md');
+        await assert.rejects(workspace.save('listings/123/index.md', await snapshot.blob.text(), snapshot.version), /только для чтения/);
         const manifest = JSON.parse(await readFile(join(dist, 'workspace/manifest.json'), 'utf8'));
         assert.ok(Object.keys(manifest.files).every(path => !path.includes('legacy/') && !path.includes('local/')));
     } finally { await server.close(); }

@@ -13,7 +13,8 @@
     "test": "npm run build && tsx --test *.test.ts",
     "check": "npm run typecheck && npm test",
     "collections": "tsx collections.ts",
-    "pack": "tsx pack.ts"
+    "pack": "tsx pack.ts",
+    "migrate-schema": "tsx migrate-schema.ts"
   },
   "dependencies": {
     "fflate": "^0.8.4",

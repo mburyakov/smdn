@@ -136,8 +136,8 @@ test('additional confirmed publications keep source URLs without duplicating an 
 });
 
 test('the published fixture uses the same schema and preserves its source Markdown', async () => {
-    const source = await readFile(new URL('./workspaces/sample/listings/123.md', import.meta.url), 'utf8');
-    const rental = parseRental(source, 'listings/123.md');
+    const source = await readFile(new URL('./workspaces/sample/listings/123/index.md', import.meta.url), 'utf8');
+    const rental = parseRental(source, 'listings/123/index.md');
     assert.equal(value(rental, 'title'), 'Квартира у моря');
     assert.equal(rental.source, source);
 });

@@ -1,12 +1,14 @@
 import {StorageError, type FileStore} from '../cards/storage.js';
 import {validatePath} from '../cards/paths.js';
-import {cardUrl} from '../cards/address.js';
-import {parseRental, buildCatalogue, type Rental} from './model.js';
+import {cardUrl, pathUrl} from '../cards/address.js';
+import {parseRental, buildCatalogue, type Rental, isRentalFile} from './model.js';
 import {parseDocument, type DocumentCard, type RentalDocument} from './documents.js';
+import {renderCardPart} from './profile.js';
+import {readCriteria} from './queries.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
 
 interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; previews?: Map<string, DocumentCard>; rental?: Rental; error?: string}
-const isRental = (path: string) => /^(listings|locations)\/[^/]+\.md$/.test(path);
+const isRental = isRentalFile;
 
 /** Like cards: select a Markdown document; its authored content defines the view. */
 export class RentalWorkspace {
@@ -21,9 +23,15 @@ export class RentalWorkspace {
         const visited = new Set([...ancestors, listing.id]);
         const files = (await Promise.all(listing.entries.map(async entry => {
             validatePath(entry.path);
-            if (entry.kind === 'file') return entry.path.endsWith('.md') ? [entry.path] : [];
+            if (entry.name.startsWith('.') || ['legacy','updates'].includes(entry.name)) return [];
+            if (entry.kind === 'file') return entry.path.endsWith('.md') && entry.name !== 'history.md' ? [entry.path] : [];
+            if (/^(listings|buildings|sources)\/[^/]+$/.test(entry.path)) {
+                if (listing.entries.some(e=>e.kind==='file'&&e.path===entry.path+'.md')) return [];
+                const owned = await this.store.list(entry.path);
+                return owned.entries.filter(e=>e.kind==='file'&&e.name==='index.md').map(e=>e.path);
+            }
             // Media owned by a card are attachments, not additional workspace documents.
-            if (/^(listings|locations)\/[^/]+/.test(entry.path)) return [];
+            if (/^(listings|locations|buildings|sources)\/[^/]+/.test(entry.path)) return [];
             return (await this.scan(entry.path, visited)).files;
         }))).flat();
         return {name: listing.name, files};
@@ -74,7 +82,9 @@ export class RentalWorkspace {
             }));
             this.report?.({phase: 'index'});
             if (this.report) await yieldForProgress();
-            const catalogue = buildCatalogue([...next.values()].flatMap(state => state.rental ? [state.rental] : []), new Date(), {includeHidden: true, preserveOrder: true});
+            const zones = await this.store.read('zones.geojson').then(async resource=>JSON.parse(await resource.blob.text())).catch(()=>undefined);
+            const criteria = readCriteria(next.get('rules.md')?.source ?? '');
+            const catalogue = buildCatalogue([...next.values()].flatMap(state => state.rental ? [state.rental] : []), new Date(), {includeHidden: true, preserveOrder: true, zones, criteria});
             const selected = next.get(file);
             if (!selected) throw new Error(`Не удалось открыть ${file}`);
             this.report?.({phase: 'render', detail: file});
@@ -112,6 +122,19 @@ export class RentalWorkspace {
                     incoming.get(key)!.push({type: relation.type, label: source.identity, target: source.identity, file: path});
                 }
             }
+            const presentations = new Map<string, NonNullable<ReturnType<typeof buildCatalogue>['units'][number]>>();
+            const present = (unit: ReturnType<typeof buildCatalogue>['units'][number] | undefined) => {
+                if (!unit || unit.format !== 'markdown') return unit;
+                if (!presentations.has(unit.id)) {
+                    const group = unit.all_listing_ids.map(id=>[...next.values()].find(s=>s.rental?.id===id&&s.rental.type==='listing')?.rental).filter((r):r is Rental=>!!r);
+                    const primary = group.find(r=>r.id===unit.primary_listing_id)!;
+                    const render = (r: Rental) => {const state=next.get(r.file)!;state.document??=parseDocument(r.source,r.file,r);return state.document.cards[0]!.html;};
+                    const compact = `<h3>${String(primary.properties.title).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</h3>`+renderCardPart(primary.summarySource??'',primary.file)+`<details><summary>Объявление</summary>${renderCardPart(primary.listingSource??'',primary.file)}</details><details><summary>Comments</summary>${renderCardPart(primary.commentsSource??'',primary.file)}</details><p><a href="${pathUrl(primary.file.replace(/index\.md$/,'history.md'))}">История</a></p>`;
+                    const html = compact+group.filter(r=>r!==primary).map(r=>`<details><summary>${r.id.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</summary>${render(r)}</details>`).join('');
+                    presentations.set(unit.id,{...unit,body_html:html});
+                }
+                return presentations.get(unit.id)!;
+            };
             const cards = selected.document.cards.map(card => {
                 const target = card.targetFile ? next.get(card.targetFile) : selected;
                 const identity = card.targetIdentity ?? card.identity ?? target?.rental?.id;
@@ -123,7 +146,7 @@ export class RentalWorkspace {
                 })) : preview?.relations ?? card.relations;
                 return {...card, ...(missing ? {use: {...card.use!, error: 'Целевая карточка не найдена'}} : {}),
                     relations,
-                    unit: !card.historical && identity && target?.rental?.type === 'listing' ? units.get(identity) : undefined,
+                    unit: !card.historical && identity && target?.rental?.type === 'listing' ? present(units.get(identity)) : undefined,
                     targetHtml: card.use ? preview?.html : card.html,
                     incoming: identity && !card.historical ? incoming.get((card.targetFile ?? file) + '\0' + identity) ?? [] : [],
                 };
@@ -148,6 +171,12 @@ export class RentalWorkspace {
         if (this.store.readOnly) throw new StorageError(405, 'Хранилище доступно только для чтения');
         const rental = isRental(file) ? parseRental(source, file, {render: false}) : undefined;
         parseDocument(source, file, rental);
+        if (rental?.format === 'markdown') {
+            const candidates = [...this.documents].filter(([path]) => path !== file).flatMap(([,state]) => state.rental ? [state.rental] : []);
+            const candidate = buildCatalogue([...candidates,rental]);
+            const invalid = candidate.warnings.filter(warning => /нет карточки|duplicate|Цель|не найден/.test(warning));
+            if (invalid.length) throw new Error(invalid.join('\n'));
+        }
         await this.store.write(file, source, version);
         return this.refresh();
     }
