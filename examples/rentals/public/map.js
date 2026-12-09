@@ -5,6 +5,7 @@ import {mapPreview} from './presentation.js';
 import {markerStyle, featureStyle, mapColor} from '../map-style.ts';
 
 let map,markers,boundaries;
+const undecided=unit=>unit.format==='markdown'&&(!unit.status||unit.status.value==='none');
 export async function showMap(data) {
     const dialog=document.querySelector('#zones-dialog');
     if(!dialog.open)dialog.showModal();
@@ -21,15 +22,15 @@ export async function showMap(data) {
     const position=unit=>unit.map_coordinates||unit.coordinates;
     const withPoint=data.units.filter(unit=>position(unit)),groups=withPoint.filter(unit=>unit.map_visible!==false);
     const bounds=L.latLngBounds([]),statuses=new Map(),zoneLegend=new Map();
-    const legendItem=(items,label,color)=>{if(label&&mapColor(color))items.set(label+'\0'+color,`<span><i style="--legend-color:${e(color)}"></i>${e(label)}</span>`);};
-    for(const unit of groups){const point=position(unit);bounds.extend([point.latitude,point.longitude]);legendItem(statuses,unit.map_label,unit.map_color);}
+    const legendItem=(items,label,color,empty=false)=>{if(label&&mapColor(color))items.set(label+'\0'+color,`<span${empty?' class="is-undecided"':''}><i style="--legend-color:${e(color)}"></i>${e(label)}</span>`);};
+    for(const unit of groups){const point=position(unit);bounds.extend([point.latitude,point.longitude]);legendItem(statuses,unit.map_label,unit.map_color,undecided(unit));}
     const points=new Map();
     for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
     for(const units of points.values()) {
-        const unit=units[0],point=position(unit);
+        const unit=units[0],point=position(unit),empty=undecided(unit);
         const source=(unit.source_label||'').match(/[A-ZА-Я]/g)?.slice(0,2).join('')||(unit.source_label||'?').slice(0,1);
         const uncertainty=unit.location_certainty==='fake'?'×':unit.location_certainty&&unit.location_certainty!=='confirmed'?'?':'';
-        const marker=unit.format==='markdown'?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker',iconSize:[32,32],iconAnchor:[16,16],html:`<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${e(unit.source_label)}"><circle cx="16" cy="16" r="13" fill="${e(unit.map_color)}" stroke="white" stroke-width="2" ${uncertainty?'stroke-dasharray="3 2"':''}/><text x="16" y="20" text-anchor="middle" fill="white" font-size="11" font-weight="bold">${e(source)}</text>${uncertainty?`<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>`:''}</svg>`})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)});
+        const marker=unit.format==='markdown'?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:`<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${e(unit.source_label)}"><circle cx="16" cy="16" r="13" fill="${empty?'white':e(unit.map_color)}" stroke="${empty?e(unit.map_color):'white'}" stroke-width="2" ${uncertainty?'stroke-dasharray="3 2"':''}/><text x="16" y="20" text-anchor="middle" fill="${empty?e(unit.map_color):'white'}" font-size="11" font-weight="bold">${e(source)}</text>${uncertainty?`<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>`:''}</svg>`})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)});
         marker.bindTooltip(e(`${unit.source_label||''} · ${unit.status_text||'Без решения'} · ${unit.map_note||''}${units.length>1?' · Квартир: '+units.length:''}`));
         marker.bindPopup(`<div class="map-preview-list">${units.length>1?`<p>Квартир в этой точке: ${units.length}</p>`:''}${units.map(mapPreview).join('')}</div>`,{maxWidth:290}).addTo(markers);
     }
