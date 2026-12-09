@@ -20,9 +20,9 @@ export async function showMap(data) {
     if(boundaries){map.removeLayer(boundaries);boundaries=null;}
     const position=unit=>unit.map_coordinates||unit.coordinates;
     const withPoint=data.units.filter(unit=>position(unit)),groups=withPoint.filter(unit=>unit.map_visible!==false);
-    const bounds=L.latLngBounds([]),legend=new Map();
-    const legendItem=(label,color)=>{if(label&&mapColor(color))legend.set(label+'\0'+color,`<span><i style="background:${e(color)}"></i>${e(label)}</span>`);};
-    for(const unit of groups){const point=position(unit);bounds.extend([point.latitude,point.longitude]);legendItem(unit.map_label,unit.map_color);}
+    const bounds=L.latLngBounds([]),statuses=new Map(),zoneLegend=new Map();
+    const legendItem=(items,label,color)=>{if(label&&mapColor(color))items.set(label+'\0'+color,`<span><i style="--legend-color:${e(color)}"></i>${e(label)}</span>`);};
+    for(const unit of groups){const point=position(unit);bounds.extend([point.latitude,point.longitude]);legendItem(statuses,unit.map_label,unit.map_color);}
     const points=new Map();
     for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
     for(const units of points.values()) {
@@ -38,12 +38,12 @@ export async function showMap(data) {
         const resource=await readWorkspaceFile('zones.geojson');
         const zones=JSON.parse(await resource.blob.text());
         boundaries=L.layerGroup().addTo(map);
-        const area=L.geoJSON(zones,{style:feature=>featureStyle(feature.properties),onEachFeature:(feature,layer)=>{const properties=feature.properties||{};layer.bindPopup(e(properties.name||''));legendItem(properties.name,properties.stroke);}}).addTo(boundaries);
+        const area=L.geoJSON(zones,{style:feature=>featureStyle(feature.properties),onEachFeature:(feature,layer)=>{const properties=feature.properties||{};layer.bindPopup(e(properties.name||''));legendItem(zoneLegend,properties.name,properties.stroke);}}).addTo(boundaries);
         for(const boundary of zones.uncertain_boundaries||[])L.polyline(boundary.coordinates,featureStyle(boundary)).bindPopup(e(boundary.name)).addTo(boundaries);
         if(area.getBounds().isValid())bounds.extend(area.getBounds());
     }catch(error){document.querySelector('#zones-status').textContent+=` Границы зон недоступны: ${error.message}`;}
-    if(groups.some(u=>u.format==='markdown')){legend.set('uncertainty','<span>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</span>');}
-    document.querySelector('#map-legend').innerHTML=[...legend.values()].join('');
+    const legendGroup=(label,items,className)=>items.size?`<div class="legend-group ${className}" role="group" aria-label="${e(label)}"><strong>${e(label)}:</strong>${[...items.values()].join('')}</div>`:'';
+    document.querySelector('#map-legend').innerHTML=legendGroup('Статус квартиры',statuses,'legend-statuses')+legendGroup('Границы зон',zoneLegend,'legend-boundaries')+(groups.some(u=>u.format==='markdown')?'<div>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</div>':'');
     if(bounds.isValid())map.fitBounds(bounds,{padding:[20,20]});
     requestAnimationFrame(()=>map.invalidateSize());
 }
