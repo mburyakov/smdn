@@ -2,10 +2,10 @@ import {StorageError, type FileStore} from '../cards/storage.js';
 import {validatePath} from '../cards/paths.js';
 import {cardUrl} from '../cards/address.js';
 import {parseRental, buildCatalogue, type Rental} from './model.js';
-import {parseDocument, type RentalDocument} from './documents.js';
+import {parseDocument, type DocumentCard, type RentalDocument} from './documents.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
 
-interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; rental?: Rental; error?: string}
+interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; previews?: Map<string, DocumentCard>; rental?: Rental; error?: string}
 const isRental = (path: string) => /^(listings|locations)\/[^/]+\.md$/.test(path);
 
 /** Like cards: select a Markdown document; its authored content defines the view. */
@@ -80,15 +80,22 @@ export class RentalWorkspace {
             this.report?.({phase: 'render', detail: file});
             if (this.report) await yieldForProgress();
             selected.document ??= parseDocument(selected.rental?.source ?? selected.source, file, selected.rental);
-            const targetDocument = (path: string, state: State) => {
-                if (!state.document && !state.error) {
-                    try {state.document = parseDocument(state.rental?.source ?? state.source, path, state.rental);}
+            const targetCard = (path: string, state: State, identity: string | undefined) => {
+                if (!identity) return;
+                const opened = state.document?.cards.find(candidate => !candidate.use && !candidate.historical && candidate.identity === identity);
+                if (opened) return opened;
+                if (!state.previews?.has(identity) && !state.error) {
+                    try {
+                        const card = parseDocument(state.rental?.source ?? state.source, path, state.rental, {card: identity})
+                            .cards.find(candidate => !candidate.use && !candidate.historical && candidate.identity === identity);
+                        if (card) (state.previews ??= new Map()).set(identity, card);
+                    }
                     catch (error) {
                         state.error = `${path}: ${(error as Error).message}`;
                         warnings.push(state.error);
                     }
                 }
-                return state.document;
+                return state.previews?.get(identity);
             };
             const units = new Map(catalogue.units.flatMap(unit => unit.all_listing_ids.map(id => [id, unit] as const)));
             const incoming = new Map<string, {type: string; label: string; target: string; file: string}[]>();
@@ -108,16 +115,16 @@ export class RentalWorkspace {
             const cards = selected.document.cards.map(card => {
                 const target = card.targetFile ? next.get(card.targetFile) : selected;
                 const identity = card.targetIdentity ?? card.identity ?? target?.rental?.id;
-                const targetCard = card.use && target && target.rental?.type !== 'listing'
-                    ? targetDocument(card.targetFile ?? file, target)?.cards.find(candidate => !candidate.use && candidate.identity === identity) : undefined;
-                const missing = card.use && (!target || (target.rental ? target.rental.id !== identity : !targetCard));
+                const preview = card.use && target && target.rental?.type !== 'listing'
+                    ? targetCard(card.targetFile ?? file, target, identity) : undefined;
+                const missing = card.use && (!target || (target.rental ? target.rental.id !== identity : !preview));
                 const relations = card.use && target?.rental ? target.rental.relations.map(relation => ({...relation,
                     targetUrl: cardUrl(relation.file ?? `${relation.type === 'location' ? 'locations' : 'listings'}/${relation.target}.md`, relation.target),
-                })) : targetCard?.relations ?? card.relations;
+                })) : preview?.relations ?? card.relations;
                 return {...card, ...(missing ? {use: {...card.use!, error: 'Целевая карточка не найдена'}} : {}),
                     relations,
                     unit: !card.historical && identity && target?.rental?.type === 'listing' ? units.get(identity) : undefined,
-                    targetHtml: card.use ? targetCard?.html : card.html,
+                    targetHtml: card.use ? preview?.html : card.html,
                     incoming: identity && !card.historical ? incoming.get((card.targetFile ?? file) + '\0' + identity) ?? [] : [],
                 };
             });

@@ -164,6 +164,18 @@ test('a document index contains identities and links without producing HTML or c
     assert.equal(index.source, source);
 });
 
+test('a use preview renders only its named card and preserves reference definitions', () => {
+    const source = '# Неоткрытый документ\n\n- [Нужная](smdn: "name")\n\n  Текст [ссылка][site].\n\n  - UPD [update](smdn: "type") [2026-11-01](smdn: "date") [Нужная](smdn: "name")\n\n    Прежнее содержимое.\n\n- [Другая](smdn: "name")\n\n  Лишний HTML. [Квартира](smdn-ref:listings/123.md#123 "related")\n\n[site]: https://example.org/\n';
+    const preview = parseDocument(source, 'guide.md', undefined, {card: 'Нужная'});
+    assert.equal(preview.html, '');
+    assert.match(preview.cards[0]!.html, /https:\/\/example.org\//);
+    const other = preview.cards.find(card => card.identity === 'Другая')!;
+    assert.equal(other.html, '');
+    assert.equal(other.text, '');
+    assert.equal(other.relations[0]!.target, '123');
+    assert.equal(preview.cards.find(card => card.historical)!.html, '');
+});
+
 test('backlinks include named cards from unopened document indexes', async () => {
     const store = new MemoryStore();
     store.files.set('guide.md', '- [Критерий](smdn: "name") [Квартира](smdn-ref:listings/123.md#123 "context")\n\n  Текст инструкции.\n');
