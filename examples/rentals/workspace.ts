@@ -3,7 +3,7 @@ import {validatePath} from '../cards/paths.js';
 import {cardUrl, pathUrl} from '../cards/address.js';
 import {parseRental, buildCatalogue, type Rental, isRentalFile} from './model.js';
 import {parseDocument, type DocumentCard, type RentalDocument} from './documents.js';
-import {renderCardPart} from './profile.js';
+import {cardProperties} from './profile.js';
 import {readCriteria} from './queries.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
 
@@ -123,15 +123,13 @@ export class RentalWorkspace {
                 }
             }
             const presentations = new Map<string, NonNullable<ReturnType<typeof buildCatalogue>['units'][number]>>();
+            const properties = new Map<string, ReturnType<typeof cardProperties>>();
+            const renderRental = (r: Rental) => {const state=next.get(r.file)!;state.document??=parseDocument(r.source,r.file,r);return state.document.cards[0]!.html;};
             const present = (unit: ReturnType<typeof buildCatalogue>['units'][number] | undefined) => {
                 if (!unit || unit.format !== 'markdown') return unit;
                 if (!presentations.has(unit.id)) {
-                    const group = unit.all_listing_ids.map(id=>[...next.values()].find(s=>s.rental?.id===id&&s.rental.type==='listing')?.rental).filter((r):r is Rental=>!!r);
-                    const primary = group.find(r=>r.id===unit.primary_listing_id)!;
-                    const render = (r: Rental) => {const state=next.get(r.file)!;state.document??=parseDocument(r.source,r.file,r);return state.document.cards[0]!.html;};
-                    const compact = `<h3>${String(primary.properties.title).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</h3>`+renderCardPart(primary.summarySource??'',primary.file)+`<details><summary>Объявление</summary>${renderCardPart(primary.listingSource??'',primary.file)}</details><details><summary>Comments</summary>${renderCardPart(primary.commentsSource??'',primary.file)}</details><p><a href="${pathUrl(primary.file.replace(/index\.md$/,'history.md'))}">История</a></p>`;
-                    const html = compact+group.filter(r=>r!==primary).map(r=>`<details><summary>${r.id.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</summary>${render(r)}</details>`).join('');
-                    presentations.set(unit.id,{...unit,body_html:html});
+                    const primary = [...next.values()].find(s=>s.rental?.id===unit.primary_listing_id&&s.rental.type==='listing')!.rental!;
+                    presentations.set(unit.id,{...unit,body_html:renderRental(primary)});
                 }
                 return presentations.get(unit.id)!;
             };
@@ -144,10 +142,12 @@ export class RentalWorkspace {
                 const relations = card.use && target?.rental ? target.rental.relations.map(relation => ({...relation,
                     targetUrl: cardUrl(relation.file ?? `${relation.type === 'location' ? 'locations' : 'listings'}/${relation.target}.md`, relation.target),
                 })) : preview?.relations ?? card.relations;
+                if(target?.rental&&!properties.has(target.rental.file))properties.set(target.rental.file,cardProperties(target.rental));
                 return {...card, ...(missing ? {use: {...card.use!, error: 'Целевая карточка не найдена'}} : {}),
+                    properties: card.historical?cardProperties({source:card.text,file}):target?.rental?properties.get(target.rental.file):cardProperties({source:preview?.text??card.text,file:card.targetFile??file}),
                     relations,
                     unit: !card.historical && identity && target?.rental?.type === 'listing' ? present(units.get(identity)) : undefined,
-                    targetHtml: card.use ? preview?.html : card.html,
+                    targetHtml: card.use ? target?.rental?.type==='listing'?renderRental(target.rental):preview?.html : card.html,
                     incoming: identity && !card.historical ? incoming.get((card.targetFile ?? file) + '\0' + identity) ?? [] : [],
                 };
             });

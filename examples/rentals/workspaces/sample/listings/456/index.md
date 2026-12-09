@@ -10,7 +10,7 @@
 
 ### [](<https://example.org/ad/456> "smdn:url")
 
-Price: [EUR 1700 per month](smdn: "price").
+Price: **[EUR 1700 per month](smdn: "price")**.
 
 Bedrooms: [1](smdn: "bedrooms").
 

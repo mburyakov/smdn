@@ -4,7 +4,7 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildCatalogue, parseRental, value} from './model.js';
-import {price} from './profile.js';
+import {price, cardProperties} from './profile.js';
 import {buildArchive} from './pack.js';
 import {decodeArchive} from './archive-format.js';
 import {RentalWorkspace} from './workspace.js';
@@ -156,6 +156,28 @@ class MemoryStore implements FileStore {
         return this.read(path);
     }
 }
+
+test('the document renders authored Markdown while the inspector retains every scoped annotation', async () => {
+    const source = text('[awaiting_reply](smdn: "object-status"): Важная заметка пользователя.', 'Полный текст объявления. [Кирилл](smdn: "seller") [Uncovered](smdn: "parking")', 'Комментарий. [Дерево](smdn: "floor-material") [closed](smdn: "status")');
+    const rental = parseRental(source, 'listings/one/index.md', {render:false});
+    const rows = cardProperties(rental);
+    assert.equal(rows.find(row=>row.name==='object-status')!.note, 'Важная заметка пользователя.');
+    assert.ok(rows.some(row=>row.name==='parking'&&row.value==='Uncovered'&&row.scope==='source'));
+    assert.ok(rows.some(row=>row.name==='floor-material'&&row.value==='Дерево'&&row.scope==='comments'));
+    assert.deepEqual(rows.filter(row=>row.name==='status').map(row=>[row.value,row.scope]), [['active','summary'],['closed','comments']]);
+    assert.equal(value(rental,'status'),'active');
+    const store = new MemoryStore();
+    store.files.set('index.md','# Главная');
+    store.files.set('sources/example/index.md',sourceCard.source);
+    store.files.set('listings/one/index.md',source);
+    store.files.set('collections/all.md','# Выдача\n\n- [Квартира](../listings/one/index.md "smdn:use")');
+    const view = await new RentalWorkspace(store).refresh('collections/all.md');
+    assert.deepEqual(view.warnings,[]);
+    assert.match(view.cards[0]!.targetHtml!,/Полный текст объявления/);
+    assert.match(view.cards[0]!.targetHtml!,/Важная заметка пользователя/);
+    assert.doesNotMatch(view.cards[0]!.targetHtml!,/<details|<summary/);
+    assert.deepEqual(view.cards[0]!.properties,rows);
+});
 
 test('history is fetched only by explicit navigation and is absent from the initial ZIP', async () => {
     const store = new MemoryStore();

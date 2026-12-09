@@ -6,9 +6,9 @@
 
 [Метка не проверена](smdn: "location-status").
 
-### [Агентство](<https://example.org/agency/42> "smdn:url")
+### [Агентство · agency-42](<https://example.org/agency/42> "smdn:url")
 
-Price: [EUR 1500 per month](smdn: "price").
+Price: **[EUR 1500 per month](smdn: "price")**.
 
 Bedrooms: [2](smdn: "bedrooms").
 

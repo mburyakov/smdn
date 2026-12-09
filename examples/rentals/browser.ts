@@ -7,6 +7,7 @@ import {validatePath} from '../cards/paths.js';
 import {RentalWorkspace} from './workspace.js';
 import {parseRental, isRentalFile} from './model.js';
 import {parseDocument} from './documents.js';
+import {cardProperties} from './profile.js';
 import {ArchiveFileStore} from './archive-store.js';
 import type {ProgressReporter} from './progress.js';
 import {documentUrl} from './navigation.js';
@@ -116,7 +117,9 @@ export async function loadDocument(file: string) {
 }
 export function previewDocument(file: string, source: string) {
     const rental = isRentalFile(file) ? parseRental(source, file, {render: false}) : undefined;
-    return parseDocument(source, file, rental);
+    const document = parseDocument(source, file, rental);
+    document.cards = document.cards.map(card=>({...card,properties:cardProperties(rental??{source:card.text,file})}));
+    return document;
 }
 export async function saveDocument(file: string, source: string, version: string) {await ready; return workspace.save(file, source, version);}
 export async function readWorkspaceFile(path: string) {await ready; return workspaceStore.read(validatePath(path));}

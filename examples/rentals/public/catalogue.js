@@ -1,5 +1,5 @@
 import {showMap} from './map.js';
-import {card as renderUnit,publicationMeta} from './presentation.js';
+import {card as renderUnit,propertyList} from './presentation.js';
 import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
@@ -19,9 +19,10 @@ function selectCard(id,scroll=false){
  $('#selection-empty').hidden=!!entry;$('#card-view').hidden=!entry;
  if(!entry)return;
  $('#card-name').textContent=entry.historical?entry.name:entry.unit?.title||entry.name;
+ $('#card-name').hidden=!!entry.unit;
  $('#card-position').textContent=`${displayedCards.indexOf(entry)+1} / ${displayedCards.length} · строка ${entry.line}`;
  $('#card-source').href=entry.url;$('#card-source').hidden=!entry.use;
- $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit):entry.targetHtml||entry.html;
+ $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit,entry.properties,entry.targetIdentity||entry.identity):entry.properties?.length?propertyList(entry.properties):entry.targetHtml||entry.html;
  $('#outgoing').innerHTML=relationLinks(entry.relations||[]);$('#incoming').innerHTML=relationLinks(entry.incoming||[]);
  hydrate($('#inspector'));
  if(scroll)documentView.querySelector(`[data-card-id="${entry.id}"]`)?.scrollIntoView({block:'nearest'});
@@ -33,15 +34,13 @@ function draw(data,preview=false){
   if(!entry.use)continue;
   const item=documentView.querySelector(`[data-card-id="${entry.id}"]`);
   if(!item)continue;
-  const embed=document.createElement('div');embed.className='use-presentation';
-  embed.innerHTML=entry.use.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit):entry.targetHtml||entry.html;
+  const embed=document.createElement('div');embed.className='use-presentation rental-markdown';
+  embed.innerHTML=entry.use.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.targetHtml||entry.unit?.body_html||entry.html;
   if(!entry.unit&&!entry.targetHtml&&!entry.use.error)embed.textContent='Предпросмотр ссылки появится после сохранения.';
   const heading=item.querySelector(':scope > p');
   if(heading)heading.after(embed);else item.append(embed);
  }
  $('#document-title').textContent=data.title;
- const ownUnit=/^listings\/[^/]+\/index\.md$/.test(data.file)?data.cards.find(card=>card.unit)?.unit:undefined;
- $('#document-publications').innerHTML=ownUnit?publicationMeta(ownUnit):'';
  hydrate(documentView);
  const hash=decodeURIComponent(location.hash.slice(1));
  const fromHash=displayedCards.find(card=>card.id===hash||card.targetIdentity===hash||card.identity===hash);
@@ -88,7 +87,7 @@ function preview(){
  if(!baseline)return;
  try{
   const data=previewDocument(baseline.file,editor.value);
-  data.cards=data.cards.map(entry=>{const original=snapshot?.cards.find(original=>entry.use&&original.targetFile===entry.targetFile&&original.targetIdentity===entry.targetIdentity);return {...entry,...(original?{unit:original.unit,targetHtml:original.targetHtml,incoming:original.incoming,relations:original.relations}:{} )};});
+  data.cards=data.cards.map(entry=>{const original=snapshot?.cards.find(original=>entry.use&&original.targetFile===entry.targetFile&&original.targetIdentity===entry.targetIdentity);return {...entry,...(original?{unit:original.unit,properties:original.properties,targetHtml:original.targetHtml,incoming:original.incoming,relations:original.relations}:{} )};});
   draw(data,true);$('#save-status').textContent=dirty()?'Есть несохранённые изменения':'Нет изменений';
  }catch(reason){$('#save-status').textContent=reason.message;}
 }

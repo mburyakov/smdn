@@ -138,7 +138,7 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
                 status: state === 'manual_rejected' ? 'not_interested' : state === 'unavailable' ? 'rented' : state,
                 'source-closed': value(r, 'status', 'unknown') === 'closed' ? 'true' : 'false',
                 'source-label': rSource ? value(rSource, 'title') : 'Источник',
-                'source-id': /^\d+$/.test(r.id) ? r.id : value(r, 'reference-number') || r.id.replace(/^website-[^-]+-/, ''),
+                'source-id': /^\d+$/.test(r.id) ? r.id : value(r, 'reference-number') || (r.id.startsWith('publication-') ? '' : r.id.replace(/^website-[^-]+-/, '')),
                 price: p?.amount,
                 currency: p?.currency ?? '',
                 'price-kind': p?.from ? 'from' : 'exact',

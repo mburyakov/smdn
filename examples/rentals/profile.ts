@@ -184,6 +184,33 @@ export function parseCard(source: string, file: string, options: { render?: bool
     };
 }
 
+export interface AnnotatedProperty {
+    name: string;
+    value: string;
+    url?: string;
+    scope: 'summary' | 'source' | 'comments';
+    note?: string;
+}
+
+/** The inspector exposes every annotation, including free properties in notes. */
+export function cardProperties(rental: Pick<Rental, 'source' | 'file'>): AnnotatedProperty[] {
+    const markdown = parseMarkdown(rental.source, {positions: true});
+    const annotations = assertValid(interpretAnnotations(markdown)).annotations;
+    const sourceStart = annotations.find(a => a.name === 'url')?.position?.start.offset ?? Infinity;
+    const commentsStart = markdown.blocks.find(b => b.type === 'heading' && b.level === 3 && plainText(b.inline).toLowerCase() === 'comments')?.position?.start.offset ?? Infinity;
+    return annotations.map(a => {
+        const offset = a.position!.start.offset;
+        const scope = offset >= commentsStart ? 'comments' : offset >= sourceStart ? 'source' : 'summary';
+        let url = a.url;
+        if (url && !/^[a-z][a-z\d+.-]*:/i.test(url)) {
+            try {url = '/' + validatePath(resolvePath(rental.file, decodeURIComponent(url)));}
+            catch {url = undefined;}
+        }
+        const tail = a.name === 'object-status' && scope === 'summary' ? rental.source.slice(a.position!.end.offset).split('\n')[0]!.replace(/^[.:—\s]+/, '') : '';
+        return {name: a.name, value: a.url?.startsWith('geo:') ? a.url.slice(4) : plainText(a), url, scope, ...(tail ? {note: tail} : {})};
+    });
+}
+
 /** Render one authored scope without rebuilding unrelated cards. */
 export function renderCardPart(source: string, file: string) {
     const document = parseMarkdown(source);

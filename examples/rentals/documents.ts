@@ -9,8 +9,10 @@ import {resolvePath, validatePath} from '../cards/paths.js';
 import type {Card, Relation} from '../cards/cards.js';
 import {rentalMedia} from './media.js';
 import type {Rental} from './model.js';
+import type {AnnotatedProperty} from './profile.js';
 
 export interface DocumentCard extends Card {
+    properties?: AnnotatedProperty[];
     identity?: string;
     targetFile?: string;
     targetIdentity?: string;

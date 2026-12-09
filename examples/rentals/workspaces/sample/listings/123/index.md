@@ -8,9 +8,9 @@
 
 [Метка не проверена](smdn: "location-status").
 
-### [Bazaraki](<https://example.org/ad/123> "smdn:url")
+### [Bazaraki · 123](<https://example.org/ad/123> "smdn:url")
 
-Price: [EUR 1400 per month](smdn: "price").
+Price: **[EUR 1400 per month](smdn: "price")**.
 
 Bedrooms: [2](smdn: "bedrooms").
 
