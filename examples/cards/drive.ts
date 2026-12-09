@@ -1,17 +1,17 @@
-import {StorageError, type FileStore, type Directory, type FileResource, type ReadOptions} from './storage.js';
+import {StorageError, responseBlob, type FileStore, type Directory, type FileResource, type ReadOptions} from './storage.js';
 import {directoryOf, validatePath} from './paths.js';
 
 const API = 'https://www.googleapis.com/drive/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/';
 const FOLDER = 'application/vnd.google-apps.folder';
-const FIELDS = 'id,name,mimeType,parents,version,trashed,resourceKey,capabilities(canEdit,canAddChildren)';
-const VERSIONED_FIELDS = 'id,title,mimeType,parents(id),version,labels(trashed),resourceKey,capabilities(canEdit,canAddChildren),etag';
+const FIELDS = 'id,name,mimeType,parents,version,size,trashed,resourceKey,capabilities(canEdit,canAddChildren)';
+const VERSIONED_FIELDS = 'id,title,mimeType,parents(id),version,fileSize,labels(trashed),resourceKey,capabilities(canEdit,canAddChildren),etag';
 interface VersionedDriveFile {
-    id: string; title: string; mimeType: string; parents?: {id: string}[]; version?: string;
+    id: string; title: string; mimeType: string; parents?: {id: string}[]; version?: string; fileSize?: string;
     labels?: {trashed?: boolean}; capabilities?: DriveFile['capabilities']; etag?: string; resourceKey?: string;
 }
 export interface DriveFile {
-    id: string; name: string; mimeType: string; parents?: string[]; version?: string; trashed?: boolean; resourceKey?: string;
+    id: string; name: string; mimeType: string; parents?: string[]; version?: string; size?: string; trashed?: boolean; resourceKey?: string;
     capabilities?: {canEdit?: boolean; canAddChildren?: boolean};
 }
 const quote = (value: string) => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
@@ -79,7 +79,7 @@ export class DriveClient {
         const response = await this.request(this.url('files/' + encodeURIComponent(id), {fields: VERSIONED_FIELDS, supportsAllDrives: 'true'}, false, 'v2'));
         const file = await response.json() as VersionedDriveFile;
         return {file: this.rememberKey({
-            id: file.id, name: file.title, mimeType: file.mimeType, version: file.version,
+            id: file.id, name: file.title, mimeType: file.mimeType, version: file.version, size: file.fileSize,
             parents: file.parents?.map(parent => parent.id), trashed: file.labels?.trashed, capabilities: file.capabilities, resourceKey: file.resourceKey,
         }), etag: file.etag ?? null};
     }
@@ -170,7 +170,10 @@ export class DriveFileStore implements FileStore {
         const file = await this.resolve(path);
         if (file.mimeType === FOLDER || file.mimeType.startsWith('application/vnd.google-apps.')) throw new StorageError(415, 'Ожидался обычный файл');
         const cached = this.downloads.get(file.id);
-        if (cached && file.version && cached.generation === file.version) return cached.resource;
+        if (cached && file.version && cached.generation === file.version) {
+            options.onProgress?.({loaded: cached.resource.blob.size, total: cached.resource.blob.size});
+            return cached.resource;
+        }
         const {file: current, etag} = await this.client.metadata(file.id);
         if (current.trashed || current.name !== file.name) throw new StorageError(404, 'Файл перемещён или удалён');
         // Anonymous files.get can omit parents even though files.list includes
@@ -184,12 +187,22 @@ export class DriveFileStore implements FileStore {
         }
         if (!inParent) throw new StorageError(404, 'Файл перемещён или удалён');
         const response = await this.client.request(this.client.url('files/' + encodeURIComponent(file.id), {alt: 'media', supportsAllDrives: 'true'}));
-        const resource = {blob: await response.blob(), version: JSON.stringify({id: current.id, generation: current.version, etag})};
+        const size = Number(current.size ?? file.size);
+        const onProgress = options.onProgress ? (progress: {loaded: number; total?: number}) => options.onProgress!({...progress, total: progress.total ?? (Number.isFinite(size) && size > 0 ? size : undefined)}) : undefined;
+        const resource = {blob: await responseBlob(response, onProgress), version: JSON.stringify({id: current.id, generation: current.version, etag})};
         this.downloads.set(file.id, {generation: current.version, resource});
         return resource;
     }
 
     async write(path: string, content: string, version: string | null): Promise<FileResource> {
+        return this.save(path, content, version, 'text/markdown');
+    }
+
+    async writeBlob(path: string, content: Blob, version: string | null): Promise<FileResource> {
+        return this.save(path, content, version, content.type || 'application/octet-stream');
+    }
+
+    private async save(path: string, content: string | Blob, version: string | null, mimeType: string): Promise<FileResource> {
         validatePath(path);
         if (this.readOnly) throw new StorageError(403, 'Папка Google Drive доступна только для чтения');
         const parent = await this.resolve(directoryOf(path), true);
@@ -199,7 +212,8 @@ export class DriveFileStore implements FileStore {
         if (version === null) {
             if (matches.length) throw new StorageError(412, 'Файл уже создан другим редактором');
             const boundary = 'smdn-' + crypto.randomUUID();
-            const body = `--${boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify({name, parents: [parent.id], mimeType: 'text/markdown'})}\r\n--${boundary}\r\nContent-Type: text/markdown; charset=utf-8\r\n\r\n${content}\r\n--${boundary}--`;
+            const prefix = `--${boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify({name, parents: [parent.id], mimeType})}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`, suffix = `\r\n--${boundary}--`;
+            const body = typeof content === 'string' ? prefix + content + suffix : new Blob([prefix, content, suffix]);
             const response = await this.client.request(this.client.url('files', {uploadType: 'multipart', supportsAllDrives: 'true'}, true), {
                 method: 'POST', headers: {'Content-Type': `multipart/related; boundary=${boundary}`}, body,
             });
@@ -219,7 +233,7 @@ export class DriveFileStore implements FileStore {
             // Do not silently downgrade an atomic save to a last-writer-wins write.
             if (!etag) throw new StorageError(409, 'Google Drive не предоставил версию для условного сохранения.');
             await this.client.request(this.client.url('files/' + encodeURIComponent(file.id), {uploadType: 'media', supportsAllDrives: 'true'}, true, 'v2'), {
-                method: 'PUT', headers: {'Content-Type': 'text/markdown; charset=utf-8', 'If-Match': etag}, body: content,
+                method: 'PUT', headers: {'Content-Type': mimeType, 'If-Match': etag}, body: content,
             });
             this.downloads.delete(file.id);
         }

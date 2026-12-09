@@ -86,6 +86,9 @@ export function parseCardDocument(source: string, file = 'cards.md'): ParsedCard
     }
     const catalog = assertValid(interpretCatalog(document, {profile: {
         properties: {
+            // User properties are open and repeatable; only the application's
+            // structural properties below impose additional constraints.
+            ...Object.fromEntries(markdown.annotations.map(({name}) => [name, {multiple: true}])),
             name: {validate: nonEmptyString},
             use: {
                 validate: nonEmptyString,

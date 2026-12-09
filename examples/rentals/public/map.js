@@ -1,0 +1,45 @@
+import L from 'leaflet';
+import {readWorkspaceFile, hydrate} from '../browser.ts';
+import {escapeHTML as e} from './markdown.js';
+import {mapPreview} from './presentation.js';
+import {markerStyle, featureStyle, mapColor} from '../map-style.ts';
+
+let map,markers,boundaries;
+export async function showMap(data) {
+    const dialog=document.querySelector('#zones-dialog');
+    if(!dialog.open)dialog.showModal();
+    if(!map) {
+        map=L.map('zones-map');map.fitWorld();
+        map.createPane('rental-points').style.zIndex='450';
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+        markers=L.layerGroup().addTo(map);
+        map.on('popupopen',event=>{const element=event.popup.getElement();if(element){hydrate(element,true);for(const link of element.querySelectorAll('.map-preview'))link.addEventListener('click',event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey)dialog.close();});}});
+        document.querySelector('#close-zones').onclick=()=>dialog.close();
+    }
+    markers.clearLayers();
+    if(boundaries){map.removeLayer(boundaries);boundaries=null;}
+    const position=unit=>unit.map_coordinates||unit.coordinates;
+    const withPoint=data.units.filter(unit=>position(unit)),groups=withPoint.filter(unit=>unit.map_visible!==false);
+    const bounds=L.latLngBounds([]),legend=new Map();
+    const legendItem=(label,color)=>{if(label&&mapColor(color))legend.set(label+'\0'+color,`<span><i style="background:${e(color)}"></i>${e(label)}</span>`);};
+    for(const unit of groups){const point=position(unit);bounds.extend([point.latitude,point.longitude]);legendItem(unit.map_label,unit.map_color);}
+    const points=new Map();
+    for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
+    for(const units of points.values()) {
+        const unit=units[0],point=position(unit);
+        L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)})
+            .bindPopup(`<div class="map-preview-list">${units.length>1?`<p>Квартир в этой точке: ${units.length}</p>`:''}${units.map(mapPreview).join('')}</div>`,{maxWidth:290}).addTo(markers);
+    }
+    document.querySelector('#zones-status').textContent=`На карте: ${groups.length} из ${data.units.length}. Без геометки: ${data.units.length-withPoint.length}. Скрыто по данным: ${withPoint.length-groups.length}.`;
+    try {
+        const resource=await readWorkspaceFile('zones.geojson');
+        const zones=JSON.parse(await resource.blob.text());
+        boundaries=L.layerGroup().addTo(map);
+        const area=L.geoJSON(zones,{style:feature=>featureStyle(feature.properties),onEachFeature:(feature,layer)=>{const properties=feature.properties||{};layer.bindPopup(e(properties.name||''));legendItem(properties.name,properties.stroke);}}).addTo(boundaries);
+        for(const boundary of zones.uncertain_boundaries||[])L.polyline(boundary.coordinates,featureStyle(boundary)).bindPopup(e(boundary.name)).addTo(boundaries);
+        if(area.getBounds().isValid())bounds.extend(area.getBounds());
+    }catch(error){document.querySelector('#zones-status').textContent+=` Границы зон недоступны: ${error.message}`;}
+    document.querySelector('#map-legend').innerHTML=[...legend.values()].join('');
+    if(bounds.isValid())map.fitBounds(bounds,{padding:[20,20]});
+    requestAnimationFrame(()=>map.invalidateSize());
+}

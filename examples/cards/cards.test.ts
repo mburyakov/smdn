@@ -54,6 +54,35 @@ test('names are human-readable, unique after text extraction, and independent of
     assert.deepEqual(readCards(' \n\t\n'), []);
 });
 
+test('arbitrary ANN properties accept repeated values and preserve formatting, URLs and open relation types', () => {
+    const result = readDocument(`- [Объявление](smdn: "name") [1400](smdn: "price")
+  [ждём ответа](smdn: "status") [**море**](smdn: "tag") [море](smdn: "tag")
+  [источник](https://example.org/ad/123 "smdn:source")
+  [исследование](research.md "smdn:attachment")
+  [значение](smdn: "__proto__") [значение](smdn: "constructor")
+  [значение](smdn: "toString") [точное](smdn: "Место/достоверность")
+  [Локация](smdn-ref: "location")
+
+  - [Вложенная](smdn: "name")
+
+- [Локация](smdn: "name")`);
+    assert.deepEqual(result.cards.map(card => card.name), ['Объявление', 'Вложенная', 'Локация']);
+    for (const html of [result.html, result.cards[0]!.html]) {
+        assert.match(html, /data-property="price">1400<\/span>/);
+        assert.equal(html.match(/data-property="tag"/g)?.length, 2);
+        assert.match(html, /data-property="tag"><strong>море<\/strong><\/span>/);
+        assert.match(html, /<a href="https:\/\/example.org\/ad\/123"[^>]*data-property="source"[^>]*>источник<\/a>/);
+        assert.match(html, /<a href="\/research.md"[^>]*data-property="attachment"[^>]*>исследование<\/a>/);
+        assert.match(html, /data-property="__proto__">значение<\/span>/);
+        assert.match(html, /data-property="Место\/достоверность">точное<\/span>/);
+    }
+    assert.deepEqual(result.cards[0]!.relations, [{
+        target: 'Локация', label: 'Локация', type: 'location', targetId: result.cards[2]!.id,
+    }]);
+    assert.doesNotMatch(result.cards[1]!.html, /data-property="price"/);
+    assert.deepEqual(result.cards[1]!.relations, []);
+});
+
 test('addressed REF remains compatible with arbitrary captions and annotated relationship types', () => {
     const source = card('Одна карточка', '[другая подпись][target]\n\n[target]: smdn-ref:Другая%20карточка "smdn:блокирует"')
         + '\n\n\n' + card('Другая карточка', '[назад](smdn-ref:Одна%20карточка)');

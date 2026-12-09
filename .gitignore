@@ -12,3 +12,7 @@ dist/
 !/examples/cards/workspaces/notes/
 /examples/cards/workspaces/notes/*
 !/examples/cards/workspaces/notes/sample/
+
+/examples/rentals/workspaces/*
+!/examples/rentals/workspaces/sample/
+/examples/rentals/workspaces/sample/workspace.zip

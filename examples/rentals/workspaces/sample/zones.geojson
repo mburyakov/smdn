@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"id":"zone1","name":"Район у моря","stroke":"#168366","fill":"#168366","stroke-width":2,"fill-opacity":0.12},"geometry":{"type":"Polygon","coordinates":[[[32.395,34.775],[32.405,34.775],[32.405,34.785],[32.395,34.785],[32.395,34.775]]]}}]}

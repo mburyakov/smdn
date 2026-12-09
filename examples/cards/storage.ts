@@ -4,7 +4,32 @@ import {validatePath} from './paths.js';
 export interface FileEntry {name: string; path: string; kind: 'file' | 'directory'}
 export interface Directory {name: string; id: string; entries: FileEntry[]}
 export interface FileResource {blob: Blob; version: string}
-export interface ReadOptions {within?: string}
+export interface ReadProgress {loaded: number; total?: number}
+export interface ReadOptions {within?: string; onProgress?: (progress: ReadProgress) => void}
+
+/** Count bytes while consuming the response, preserving the original media type. */
+export async function responseBlob(response: Response, onProgress?: ReadOptions['onProgress']): Promise<Blob> {
+    if (!onProgress) return response.blob();
+    const header = response.headers.get('content-length'), length = header === null ? undefined : Number(header);
+    const encoding = response.headers.get('content-encoding');
+    const total = length !== undefined && Number.isFinite(length) && length >= 0 && (!encoding || encoding === 'identity') ? length : undefined;
+    onProgress({loaded: 0, total});
+    if (!response.body) {
+        const blob = await response.blob(); onProgress({loaded: blob.size, total: total ?? blob.size}); return blob;
+    }
+    const reader = response.body.getReader(), chunks: Uint8Array<ArrayBuffer>[] = [];
+    let loaded = 0, lastReport = performance.now();
+    try {
+        while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            chunks.push(new Uint8Array(value)); loaded += value.byteLength;
+            if (performance.now() - lastReport >= 100) {onProgress({loaded, total}); lastReport = performance.now();}
+        }
+    } finally {reader.releaseLock();}
+    onProgress({loaded, total: total ?? loaded});
+    return new Blob(chunks, {type: response.headers.get('content-type') ?? ''});
+}
 
 /** Storage knows bytes and opaque versions, never Markdown or cards. */
 export interface FileStore {
@@ -13,6 +38,7 @@ export interface FileStore {
     list(directory: string): Promise<Directory>;
     read(path: string, options?: ReadOptions): Promise<FileResource>;
     write(path: string, content: string, version: string | null): Promise<FileResource>;
+    writeBlob?(path: string, content: Blob, version: string | null): Promise<FileResource>;
 }
 
 /** A published workspace needs no directory API or application server. */
@@ -58,7 +84,7 @@ export class StaticFileStore implements FileStore {
         if (!Object.hasOwn(this.files, path)) throw new StorageError(404, 'Файл не найден');
         const response = await fetch(new URL(pathUrl(path).slice(1), this.base));
         if (!response.ok) throw new StorageError(response.status, 'Не удалось прочитать файл');
-        return {blob: await response.blob(), version: this.files[path]!};
+        return {blob: await responseBlob(response, options.onProgress), version: this.files[path]!};
     }
 
     async write(_path: string, _content: string, _version: string | null): Promise<FileResource> {
@@ -100,10 +126,10 @@ export class HttpFileStore implements FileStore {
         return response.json() as Promise<Directory>;
     }
 
-    private async resource(response: Response): Promise<FileResource> {
+    private async resource(response: Response, onProgress?: ReadOptions['onProgress']): Promise<FileResource> {
         const version = response.headers.get('etag');
         if (!version) throw new Error('Хранилище не вернуло версию файла');
-        return {blob: await response.blob(), version};
+        return {blob: await responseBlob(response, onProgress), version};
     }
 
     async read(path: string, options: ReadOptions = {}): Promise<FileResource> {
@@ -113,13 +139,17 @@ export class HttpFileStore implements FileStore {
             if (!path.startsWith(options.within + '/')) throw new StorageError(403, 'Файл находится за пределами разрешённой папки');
             url.searchParams.set('within', options.within);
         }
-        return this.resource(await this.request(url));
+        return this.resource(await this.request(url), options.onProgress);
     }
 
     async write(path: string, content: string, version: string | null): Promise<FileResource> {
+        return this.writeBlob(path, new Blob([content], {type: 'text/plain; charset=utf-8'}), version);
+    }
+
+    async writeBlob(path: string, content: Blob, version: string | null): Promise<FileResource> {
         return this.resource(await this.request(this.url(path), {
             method: 'PUT', headers: {
-                'Content-Type': 'text/plain; charset=utf-8',
+                'Content-Type': content.type || 'application/octet-stream',
                 ...(version === null ? {'If-None-Match': '*'} : {'If-Match': version}),
             }, body: content,
         }));

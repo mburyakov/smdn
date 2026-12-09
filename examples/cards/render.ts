@@ -5,15 +5,16 @@ import {cardUrl, pathUrl} from './address.js';
 import {mediaUrl} from './media.js';
 import {directoryOf} from './paths.js';
 
-export function renderCard(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], file: string, name: string): string {
-    return renderMarkdown(source, definitions, relations, true, file, [], name);
+export type MediaResolver = (file: string, owner: string | undefined, source: string) => {path: string; within: string};
+export function renderCard(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], file: string, name: string, identityProperty = 'name', resolveMedia?: MediaResolver): string {
+    return renderMarkdown(source, definitions, relations, true, file, [], name, identityProperty, resolveMedia);
 }
 
-export function renderDocument(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], cards: readonly Card[], file: string): string {
-    return renderMarkdown(source, definitions, relations, false, file, cards);
+export function renderDocument(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], cards: readonly Card[], file: string, resolveMedia?: MediaResolver): string {
+    return renderMarkdown(source, definitions, relations, false, file, cards, undefined, 'name', resolveMedia);
 }
 
-function renderMarkdown(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], hideName: boolean, file: string, cards: readonly Card[] = [], name?: string): string {
+function renderMarkdown(source: string, definitions: readonly ReferenceDefinition[], relations: readonly Relation[], hideName: boolean, file: string, cards: readonly Card[] = [], name?: string, identityProperty = 'name', resolveMedia?: MediaResolver): string {
     const md = new MarkdownIt('commonmark');
     const renderImage = md.renderer.rules.image!;
     md.renderer.rules.image = (tokens, index, options, env, renderer) => {
@@ -59,20 +60,29 @@ function renderMarkdown(source: string, definitions: readonly ReferenceDefinitio
                         token.attrSet('class', 'missing-reference');
                         token.attrSet('title', relation.error ?? 'Недоступная ссылка');
                     }
-                } else if (/^smdn:$/i.test(url) || /^smdn:/i.test(title)) {
+                } else if (/^smdn:$/i.test(url)) {
                     token.tag = 'span';
-                    token.attrs = [['data-property', /^smdn:$/i.test(url) ? title : title.slice(5)]];
-                } else token.attrSet('href', resource(url));
+                    token.attrs = [['data-property', title]];
+                } else {
+                    token.attrSet('href', resource(url));
+                    if (/^smdn:/i.test(title)) {
+                        token.attrSet('data-property', title.slice(5));
+                        token.attrSet('title', title.slice(5));
+                    }
+                }
                 stack.push(token);
             } else if (token.type === 'link_close') token.tag = stack.pop()?.tag ?? token.tag;
             if (token.type === 'image') {
                 try {
                     // Logical paths are resolved by the browser's storage adapter. No
                     // src is emitted, so inserting HTML cannot bypass that adapter.
-                    const path = decodeURIComponent(mediaUrl(file, owner, String(token.attrGet('src') ?? '')).slice(1));
+                    const media = resolveMedia?.(file, owner, String(token.attrGet('src') ?? '')) ?? {
+                        path: decodeURIComponent(mediaUrl(file, owner, String(token.attrGet('src') ?? '')).slice(1)),
+                        within: (directoryOf(file) ? directoryOf(file) + '/' : '') + owner,
+                    };
                     token.attrs = (token.attrs ?? []).filter(([key]) => key !== 'src');
-                    token.attrSet('data-media-path', path);
-                    token.attrSet('data-media-root', (directoryOf(file) ? directoryOf(file) + '/' : '') + owner);
+                    token.attrSet('data-media-path', media.path);
+                    token.attrSet('data-media-root', media.within);
                     token.attrSet('loading', 'lazy');
                     token.attrSet('decoding', 'async');
                 } catch (error) {
@@ -104,7 +114,7 @@ function renderMarkdown(source: string, definitions: readonly ReferenceDefinitio
     if (hideName && tokens[1]?.type === 'inline') {
         const children = tokens[1].children ?? [];
         for (let i = 0; i < children.length; i++) {
-            if (children[i]!.type !== 'link_open' || children[i]!.attrGet('data-property') !== 'name') continue;
+            if (children[i]!.type !== 'link_open' || children[i]!.attrGet('data-property') !== identityProperty) continue;
             let end = i + 1;
             while (end < children.length && children[end]!.type !== 'link_close') end++;
             children.splice(i, end - i + 1);

@@ -1,0 +1,30 @@
+{
+  "name": "smdn-rentals-example",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && tsx server.ts",
+    "import": "node import.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json",
+    "test": "npm run build && tsx --test *.test.ts",
+    "check": "npm run typecheck && npm test",
+    "collections": "tsx collections.ts",
+    "pack": "tsx pack.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "leaflet": "1.9.4",
+    "markdown-it": "15.0.3",
+    "smdn": "file:../../smdn-lib"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2"
+  }
+}

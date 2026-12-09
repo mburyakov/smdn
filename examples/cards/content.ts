@@ -1,7 +1,7 @@
 import type {CatalogItem} from 'smdn/cat';
 
 /** Extract an item's own Markdown, excluding child lists and their cards. */
-export function itemContent(source: string, node: CatalogItem): string {
+export function itemContent(source: string, node: CatalogItem, includeChildren = false): string {
     const lines = source.split(/\r\n|\r|\n/);
     const start = node.position!.start.line - 1;
     const endLine = (position: NonNullable<CatalogItem['position']>) => position.end.line - (position.end.column === 1 ? 1 : 0);
@@ -22,7 +22,7 @@ export function itemContent(source: string, node: CatalogItem): string {
     }));
     const own = [first.slice(prefix[0].length)];
     for (let line = start + 1; line < end; line++) {
-        if (!children.some(child => child.start <= line && line < child.end)) own.push(dedent(lines[line] ?? ''));
+        if (includeChildren || !children.some(child => child.start <= line && line < child.end)) own.push(dedent(lines[line] ?? ''));
     }
     return own.join('\n').trimEnd();
 }

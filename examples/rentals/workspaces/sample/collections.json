@@ -1,0 +1,15 @@
+{
+  "title": "Каталог аренды · пример",
+  "timeZone": "UTC",
+  "sections": [
+    {"id": "zone1", "title": "Район у моря"},
+    {"id": "zone2", "title": "Центральный район"}
+  ],
+  "mapCollection": {
+    "file": "collections/map.md",
+    "title": "Карта актуальных предложений",
+    "description": "Действующие публикации без ground floor. Неизвестный этаж допускается.",
+    "floorPattern": "^(?:ground floor|gf|0)$",
+    "excludedReasons": ["ground_floor"]
+  }
+}

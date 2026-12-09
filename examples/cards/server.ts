@@ -19,15 +19,15 @@ const mime: Record<string, string> = {
 const version = (content: Uint8Array) => '"' + createHash('sha256').update(content).digest('hex') + '"';
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]!));
 
-async function body(request: IncomingMessage): Promise<Buffer> {
+async function body(request: IncomingMessage, limit = 2 * 1024 * 1024): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of request.iterator({destroyOnReturn: false})) {
         const bytes = Buffer.from(chunk as Uint8Array);
         size += bytes.length;
-        if (size > 2 * 1024 * 1024) {
+        if (size > limit) {
             request.resume();
-            throw new HttpError(413, 'Файл превышает 2 МБ');
+            throw new HttpError(413, `Файл превышает ${limit / 1024 / 1024} МБ`);
         }
         chunks.push(bytes);
     }
@@ -35,14 +35,14 @@ async function body(request: IncomingMessage): Promise<Buffer> {
 }
 
 /** A static application and a generic HTTP filesystem. No Markdown processing. */
-export async function startServer(input: string, port = 4173) {
+export async function startServer(input: string, port = 4173, options: {assets?: string; imageSources?: readonly string[]; archiveUploadLimit?: number} = {}) {
     const requested = resolve(input);
     let root = dirname(requested);
     let initialFile: string | undefined = basename(requested);
     try { if ((await stat(requested)).isDirectory()) { root = requested; initialFile = undefined; } }
     catch { /* A missing file can be created through the filesystem endpoint. */ }
     const realRoot = await realpath(root);
-    const assetRoot = fileURLToPath(new URL('./dist/', import.meta.url));
+    const assetRoot = options.assets ?? fileURLToPath(new URL('./dist/', import.meta.url));
     const inside = (path: string, directory = realRoot) => path === directory || path.startsWith(directory + sep);
     const safePath = async (path: string, missing = false): Promise<string> => {
         try { validatePath(path, true); }
@@ -68,14 +68,14 @@ export async function startServer(input: string, port = 4173) {
         return result;
     };
     const sendFile = (response: ServerResponse, content: Buffer, path: string, head = false) => {
-        response.writeHead(200, {'Content-Type': mime[extname(path).toLowerCase()] ?? 'application/octet-stream', ETag: version(content)});
+        response.writeHead(200, {'Content-Type': mime[extname(path).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': content.byteLength, ETag: version(content)});
         response.end(head ? undefined : content);
     };
     const server = createServer(async (request, response) => {
         response.setHeader('X-Content-Type-Options', 'nosniff');
         response.setHeader('Cache-Control', 'no-store');
         // GIS injects its stylesheet; inline JavaScript remains disallowed.
-        response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' blob: data:; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        response.setHeader('Content-Security-Policy', `default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' blob: data: ${(options.imageSources ?? []).join(' ')}; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
         response.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
         try {
             const url = new URL(request.url ?? '/', 'http://localhost');
@@ -86,7 +86,7 @@ export async function startServer(input: string, port = 4173) {
                 if (!['localhost', '127.0.0.1'].includes(local.hostname) || (origin && origin !== local.origin)) throw new HttpError(403, 'Запрос должен исходить с этой страницы');
                 const path = decodeURIComponent(url.pathname.slice('/files/'.length));
                 if (!path) throw new HttpError(400, 'Не указан путь файла');
-                const content = await body(request);
+                const content = await body(request, path === 'workspace.zip' ? options.archiveUploadLimit : undefined);
                 await serialize(async () => {
                     const candidate = await safePath(path, true);
                     let current: Buffer | undefined;

@@ -103,6 +103,30 @@ test('sibling edits and invalid targets refresh use inspectors; drafts replace t
     assert.equal(workspace.snapshot('notes/move.md').source, source);
 });
 
+test('arbitrary properties survive editor previews and saves and refresh sibling use inspectors', async () => {
+    const store = new MemoryStore();
+    const source = '- [6863412](smdn: "name") [1300](smdn: "price") [ждём ответа][status]\n\n[status]: smdn: "status"\n';
+    const selection = '- [6863412](smdn-ref: "use")\n\n  Моя заметка.\n';
+    store.put('archive.md', source);
+    store.put('selection.md', selection);
+    const workspace = new Workspace(store);
+    const initial = await workspace.refresh('selection.md');
+    assert.equal(initial.cards[0]!.use!.error, undefined);
+    assert.match(initial.cards[0]!.inspector!.html, /data-property="price">1300<\/span>/);
+    const updated = source.replace('1300', '1250');
+    const draft = workspace.preview('archive.md', updated);
+    assert.match(draft.cards[0]!.html, /data-property="price">1250<\/span>/);
+    assert.equal(store.writes, 0);
+    const saved = await workspace.save('archive.md', updated, workspace.snapshot('archive.md').sourceRevision);
+    assert.equal(saved.error, undefined);
+    assert.equal(store.files.get('archive.md')!.source, updated);
+    const refreshed = workspace.snapshot('selection.md');
+    assert.equal(refreshed.source, selection);
+    assert.match(refreshed.cards[0]!.inspector!.html, /data-property="price">1250<\/span>/);
+    assert.match(refreshed.cards[0]!.inspector!.html, /data-property="status">ждём ответа<\/span>/);
+    assert.match(refreshed.documentHtml, /Моя заметка/);
+});
+
 test('two browser models cannot overwrite stale files and a new Markdown file can be created with a null version', async () => {
     const store = new MemoryStore();
     store.put('cards.md', card('Первая'));
