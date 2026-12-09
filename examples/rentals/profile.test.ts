@@ -104,6 +104,32 @@ test('price parsing keeps currency, period and minimum-price qualification', () 
     assert.equal(price('JPY 120000 per month')!.currency, 'JPY');
 });
 
+test('appearance uses the earliest publication across closed duplicates, never observation or availability dates', () => {
+    const primary = card('one', '[2026-01-01](smdn: "checked-at")', '[2026-12-01T10:00:00+02:00](smdn: "published-at") [2025-01-01](smdn: "available-from")');
+    const duplicate = card('two', '[Основная](../one/index.md "smdn:duplicate")', '[2026-11-30T23:45:00-05:00](smdn: "published-at")');
+    duplicate.properties.status = 'closed';
+    const result = buildCatalogue([primary, duplicate, sourceCard], new Date(), {criteria: {timeZone: 'Asia/Nicosia'}});
+    assert.deepEqual(result.warnings, []);
+    assert.equal(result.units[0]!.published_at, '2026-11-30T23:45:00-05:00');
+    assert.equal(result.units[0]!.time_zone, 'Asia/Nicosia');
+    assert.equal(result.units[0]!.primary_listing_id, 'one');
+    assert.equal(result.units[0]!.listings.length, 1);
+    const dated = card('three', '', '[2026-07-17](smdn: "published-at")');
+    assert.equal(buildCatalogue([dated, sourceCard]).units[0]!.published_at, '2026-07-17');
+    assert.equal(buildCatalogue([card('unknown', '[2026-01-01](smdn: "checked-at")'), sourceCard]).units[0]!.published_at, undefined);
+    assert.throws(() => card('one', '[2026-01-01](smdn: "published-at")'), /текст источника/);
+    assert.throws(() => card('one', '', '[yesterday](smdn: "published-at")'), /ISO 8601/);
+    assert.throws(() => card('one', '', '[2026-01-01](smdn: "published-at") [2026-02-01](smdn: "published-at")'), /Повторное/);
+});
+
+test('source labels show source IDs without persisting the path prefix as listing data', () => {
+    const listing = card('website-example-42');
+    const unit = buildCatalogue([listing, sourceCard]).units[0]!;
+    assert.equal(unit.listings[0]!.display_id, '42');
+    assert.equal(value(listing, 'source-id'), '');
+    assert.equal(unit.publications[0]!.url, 'https://example.org/1');
+});
+
 class MemoryStore implements FileStore {
     files = new Map<string, string>();
     reads: string[] = [];

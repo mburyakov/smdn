@@ -38,7 +38,7 @@ const precisions: Record<string, string> = {
 };
 const relations = new Set(['source', 'building', 'duplicate', 'possible-duplicate']);
 const forbidden = new Set(['section', 'object-zone', 'primary', 'type', 'id', 'name', 'title', 'description', 'summary', 'source-name', 'source-id', 'source-label', 'currency', 'price-kind', 'object-floor', 'coordinates', 'latitude', 'longitude', 'source-latitude', 'source-longitude', 'status-reason', 'screening', 'exclusion']);
-const sourceFacts = new Set(['location', 'price', 'bedrooms', 'available-from']);
+const sourceFacts = new Set(['location', 'price', 'bedrooms', 'available-from', 'published-at']);
 const currentFacts = new Set(['status', 'checked-at', 'source', 'building', 'duplicate', 'possible-duplicate', 'location-status']);
 
 export function enumValue(text: string, labels: Record<string, string>, property: string) {
@@ -138,7 +138,7 @@ export function parseCard(source: string, file: string, options: { render?: bool
         else if (a.name === 'location-status') v = enumValue(String(v), locationLabels, a.name);
         else if (a.name.endsWith('location-precision')) v = enumValue(String(v), precisions, a.name);
         else if (a.name === 'object-viewed') v = !['false', 'нет'].includes(String(v).toLowerCase());
-        else if (['checked-at', 'object-viewing-at', 'available-from'].includes(a.name) && (!/^\d{4}-\d{2}-\d{2}(?:T.*(?:Z|[+-]\d{2}:\d{2}))?$/.test(String(v)) || !Number.isFinite(Date.parse(String(v))))) throw new Error(`${a.name}: нужна дата ISO 8601`);
+        else if (['checked-at', 'object-viewing-at', 'available-from', 'published-at'].includes(a.name) && (!/^\d{4}-\d{2}-\d{2}(?:T.*(?:Z|[+-]\d{2}:\d{2}))?$/.test(String(v)) || !Number.isFinite(Date.parse(String(v))))) throw new Error(`${a.name}: нужна дата ISO 8601`);
         if (Object.hasOwn(properties, a.name) && (relations.has(a.name) && a.name !== 'possible-duplicate' || sourceFacts.has(a.name) || a.name === 'floor' || currentFacts.has(a.name) || a.name.startsWith('object-'))) throw new Error(`Повторное свойство ${a.name}`);
         if (properties[a.name] === undefined) properties[a.name] = v;
         else properties[a.name] = [...(Array.isArray(properties[a.name]) ? properties[a.name] : [properties[a.name]]) as string[], String(v)];

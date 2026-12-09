@@ -1,5 +1,5 @@
 import {showMap} from './map.js';
-import {card as renderUnit} from './presentation.js';
+import {card as renderUnit,publicationMeta} from './presentation.js';
 import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
@@ -40,6 +40,8 @@ function draw(data,preview=false){
   if(heading)heading.after(embed);else item.append(embed);
  }
  $('#document-title').textContent=data.title;
+ const ownUnit=/^listings\/[^/]+\/index\.md$/.test(data.file)?data.cards.find(card=>card.unit)?.unit:undefined;
+ $('#document-publications').innerHTML=ownUnit?publicationMeta(ownUnit):'';
  hydrate(documentView);
  const hash=decodeURIComponent(location.hash.slice(1));
  const fromHash=displayedCards.find(card=>card.id===hash||card.targetIdentity===hash||card.identity===hash);

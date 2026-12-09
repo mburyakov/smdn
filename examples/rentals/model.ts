@@ -34,6 +34,8 @@ export type Unit = OldCatalogue['units'][number] & {
     possible_zone_ids?: string[];
     automatic_reasons?: string[];
     checked_at?: string;
+    published_at?: string;
+    time_zone?: string;
     viewing_at?: string
 };
 
@@ -136,6 +138,7 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
                 status: state === 'manual_rejected' ? 'not_interested' : state === 'unavailable' ? 'rented' : state,
                 'source-closed': value(r, 'status', 'unknown') === 'closed' ? 'true' : 'false',
                 'source-label': rSource ? value(rSource, 'title') : 'Источник',
+                'source-id': /^\d+$/.test(r.id) ? r.id : value(r, 'reference-number') || r.id.replace(/^website-[^-]+-/, ''),
                 price: p?.amount,
                 currency: p?.currency ?? '',
                 'price-kind': p?.from ? 'from' : 'exact',
@@ -191,6 +194,8 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
             source_key: m.source?.id,
             source_label: sourceLabel,
             checked_at: value(m.root, 'checked-at'),
+            published_at: m.group.map(r => value(r, 'published-at')).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
+            time_zone: options.criteria?.timeZone,
             viewing_at: value(m.root, 'object-viewing-at'),
             status,
             status_text: status ? objectLabels[state]! : '',
