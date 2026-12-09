@@ -5,6 +5,18 @@ import {buildCatalogue, parseRental, availabilityWindow, value} from './model.js
 
 const card = (id: string, fields = '', body = '') => parseRental(`- [${id}](smdn: "id") ${fields}\n\n${body.split('\n').map(line => '  ' + line).join('\n')}`, `listings/${id}.md`);
 
+test('indexing a rental preserves properties, photos, history and relations without rendering HTML', () => {
+    const source = '- [123](smdn: "id") [1400](smdn: "price") [Второе](smdn-ref:456 "duplicate")\n\n  ![Фото](images/room.webp)\n\n  - UPD [update](smdn: "type") [2026-11-01](smdn: "date") [1500](smdn: "price")\n';
+    const full = parseRental(source, 'listings/123.md');
+    const index = parseRental(source, 'listings/123.md', {render: false});
+    assert.equal(index.html, ''); assert.equal(index.descriptionHtml, '');
+    assert.deepEqual(index.properties, full.properties);
+    assert.deepEqual(index.photos, full.photos);
+    assert.deepEqual(index.updates, full.updates);
+    assert.deepEqual(index.relations, full.relations);
+    assert.ok(full.html);
+});
+
 test('rental identity is id, while name and custom properties remain ordinary repeatable properties', () => {
     const rental = card('123', '[Название](smdn: "name") [Другое](smdn: "name") [1400](smdn: "price") [море](smdn: "tag") [юг](smdn: "tag")');
     assert.equal(rental.id, '123');

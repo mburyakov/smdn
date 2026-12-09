@@ -19,7 +19,8 @@ export interface DocumentCard extends Card {
 export interface RentalDocument {source: string; html: string; cards: DocumentCard[]; title: string}
 
 /** A document retains its authored structure. Only explicit use items embed a target. */
-export function parseDocument(source: string, file: string, rental?: Rental): RentalDocument {
+export function parseDocument(source: string, file: string, rental?: Rental, options: {render?: boolean} = {}): RentalDocument {
+    const render = options.render !== false;
     const markdown = parseMarkdown(source, {positions: true});
     const annotations = assertValid(interpretAnnotations(markdown));
     const byLink = new Map(annotations.links.filter(link => /^smdn-ref:/i.test(link.url)).map(link => {
@@ -51,17 +52,17 @@ export function parseDocument(source: string, file: string, rental?: Rental): Re
         const identity = rental && !historical ? rental.id : first('name') || first('id');
         if (!use && !identity && !historical) continue;
         const name = historical ? `UPD ${first('date')}` : use?.label || identity;
-        const own = itemContent(source, node);
+        const own = render ? itemContent(source, node) : '';
         const ownLinks = interpretAnnotations({...markdown, blocks: [...(node.header ? [node.header] : []), ...node.description]}).links;
         const relations = ownLinks.flatMap(link => byLink.has(link) ? [byLink.get(link)!] : []);
         const id = `entry-${node.position!.start.line}`;
         cards.push({id, name, identity: identity || undefined, url: use?.targetUrl ?? cardUrl(file, identity || id), text: own,
             line: node.position!.start.line, endLine: node.position!.end.line - (node.position!.end.column === 1 ? 1 : 0), depth: 0, relations,
-            html: renderCard(own, markdown.definitions, relations, file, rental?.id ?? identity, historical ? '' : rental?.type === 'listing' ? 'id' : 'name', rental ? (path, _owner, media) => rentalMedia(path, rental.id, media) : undefined),
+            html: render ? renderCard(own, markdown.definitions, relations, file, rental?.id ?? identity, historical ? '' : rental?.type === 'listing' ? 'id' : 'name', rental ? (path, _owner, media) => rentalMedia(path, rental.id, media) : undefined) : '',
             ...(use ? {use, targetFile: use.file, targetIdentity: use.target} : {}), historical});
     }
     const title = markdown.blocks.find(block => block.type === 'heading');
     return {source, title: title && 'inline' in title ? plainText(title.inline) : rental?.id ?? file,
-        cards, html: renderDocument(source, markdown.definitions, [...byLink.values()], cards, file,
-            rental ? (path, _owner, media) => rentalMedia(path, rental.id, media) : undefined)};
+        cards, html: render ? renderDocument(source, markdown.definitions, [...byLink.values()], cards, file,
+            rental ? (path, _owner, media) => rentalMedia(path, rental.id, media) : undefined) : ''};
 }

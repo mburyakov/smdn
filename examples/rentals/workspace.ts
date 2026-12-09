@@ -5,7 +5,7 @@ import {parseRental, buildCatalogue, type Rental} from './model.js';
 import {parseDocument, type RentalDocument} from './documents.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
 
-interface State {source: string; version: string; document?: RentalDocument; rental?: Rental; error?: string}
+interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; rental?: Rental; error?: string}
 const isRental = (path: string) => /^(listings|locations)\/[^/]+\.md$/.test(path);
 
 /** Like cards: select a Markdown document; its authored content defines the view. */
@@ -60,9 +60,10 @@ export class RentalWorkspace {
                     const source = await resource.blob.text();
                     await progress(path, source.length > 1_000_000);
                     try {
-                        const rental = isRental(path) ? parseRental(source, path) : undefined;
+                        const rental = isRental(path) ? parseRental(source, path, {render: false}) : undefined;
                         next.set(path, {source, version: resource.version, rental,
-                            document: !rental || path === file ? parseDocument(source, path, rental) : undefined});
+                            index: rental ? undefined : parseDocument(source, path, undefined, {render: false}),
+                            document: path === file ? parseDocument(source, path, rental) : undefined});
                     } catch (error) {
                         const message = `${path}: ${(error as Error).message}${previous ? ' (показана последняя корректная версия)' : ''}`;
                         warnings.push(message);
@@ -79,11 +80,36 @@ export class RentalWorkspace {
             this.report?.({phase: 'render', detail: file});
             if (this.report) await yieldForProgress();
             selected.document ??= parseDocument(selected.rental?.source ?? selected.source, file, selected.rental);
+            const targetDocument = (path: string, state: State) => {
+                if (!state.document && !state.error) {
+                    try {state.document = parseDocument(state.rental?.source ?? state.source, path, state.rental);}
+                    catch (error) {
+                        state.error = `${path}: ${(error as Error).message}`;
+                        warnings.push(state.error);
+                    }
+                }
+                return state.document;
+            };
             const units = new Map(catalogue.units.flatMap(unit => unit.all_listing_ids.map(id => [id, unit] as const)));
+            const incoming = new Map<string, {type: string; label: string; target: string; file: string}[]>();
+            for (const [path, state] of next) {
+                const sources = state.rental ? [{identity: state.rental.id, relations: state.rental.relations}]
+                    : (state.index?.cards ?? []).filter(card => card.identity).map(card => ({identity: card.identity!, relations: card.relations}));
+                for (const source of sources) for (const relation of source.relations) {
+                    if (relation.error) continue;
+                    const targetPath = relation.targetUrl
+                        ? decodeURIComponent(new URL(relation.targetUrl, 'https://workspace.invalid').pathname.slice(1))
+                        : (relation as {file?: string}).file ?? `${relation.type === 'location' ? 'locations' : 'listings'}/${relation.target}.md`;
+                    const key = targetPath + '\0' + relation.target;
+                    if (!incoming.has(key)) incoming.set(key, []);
+                    incoming.get(key)!.push({type: relation.type, label: source.identity, target: source.identity, file: path});
+                }
+            }
             const cards = selected.document.cards.map(card => {
                 const target = card.targetFile ? next.get(card.targetFile) : selected;
                 const identity = card.targetIdentity ?? card.identity ?? target?.rental?.id;
-                const targetCard = card.use && !target?.rental ? target?.document?.cards.find(candidate => !candidate.use && candidate.identity === identity) : undefined;
+                const targetCard = card.use && target && target.rental?.type !== 'listing'
+                    ? targetDocument(card.targetFile ?? file, target)?.cards.find(candidate => !candidate.use && candidate.identity === identity) : undefined;
                 const missing = card.use && (!target || (target.rental ? target.rental.id !== identity : !targetCard));
                 const relations = card.use && target?.rental ? target.rental.relations.map(relation => ({...relation,
                     targetUrl: cardUrl(relation.file ?? `${relation.type === 'location' ? 'locations' : 'listings'}/${relation.target}.md`, relation.target),
@@ -91,11 +117,8 @@ export class RentalWorkspace {
                 return {...card, ...(missing ? {use: {...card.use!, error: 'Целевая карточка не найдена'}} : {}),
                     relations,
                     unit: !card.historical && identity && target?.rental?.type === 'listing' ? units.get(identity) : undefined,
-                    targetHtml: card.use && target ? target.rental?.html ?? targetCard?.html : card.html,
-                    incoming: identity && !card.historical ? [...next].flatMap(([path, state]) => (state.rental?.relations ?? []).filter(relation =>
-                        relation.target === identity && (relation.type === 'location' ? target?.rental?.type === 'location' : target?.rental?.type === 'listing')).map(relation => ({
-                            type: relation.type, label: state.rental!.id, target: state.rental!.id, file: path,
-                        }))) : [],
+                    targetHtml: card.use ? targetCard?.html : card.html,
+                    incoming: identity && !card.historical ? incoming.get((card.targetFile ?? file) + '\0' + identity) ?? [] : [],
                 };
             });
             this.documents = next;
@@ -116,7 +139,7 @@ export class RentalWorkspace {
 
     async save(file: string, source: string, version: string) {
         if (this.store.readOnly) throw new StorageError(405, 'Хранилище доступно только для чтения');
-        const rental = isRental(file) ? parseRental(source, file) : undefined;
+        const rental = isRental(file) ? parseRental(source, file, {render: false}) : undefined;
         parseDocument(source, file, rental);
         await this.store.write(file, source, version);
         return this.refresh();

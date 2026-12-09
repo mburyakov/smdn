@@ -23,7 +23,7 @@ export async function buildCollections(folder: string, options: CollectionOption
         const files = await readdir(resolve(root, directory)).catch(error => {if (error.code === 'ENOENT') return []; throw error;});
         for (const file of files.filter(file => file.endsWith('.md')).sort()) {
             const path = directory + '/' + file;
-            rentals.push(parseRental(await readFile(resolve(root, path), 'utf8'), path));
+            rentals.push(parseRental(await readFile(resolve(root, path), 'utf8'), path, {render: false}));
         }
     }
     const catalogue = buildCatalogue(rentals, now, {preserveOrder: true});

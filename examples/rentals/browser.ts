@@ -37,6 +37,7 @@ const imageObserver = new IntersectionObserver(entries => {
 
 async function activate(next: FileStore, folder?: {id: string; resourceKey?: string}) {
     if (!canLeave()) return;
+    $('#error').hidden = true;
     const archive = new ArchiveFileStore(next, report);
     const candidate = new RentalWorkspace(archive, report);
     const url = new URL(location.href);
@@ -65,6 +66,7 @@ function buttons() {
 }
 async function connect() {
     if (!auth || !client || switching) return;
+    $('#error').hidden = true;
     switching = true; buttons();
     report({phase: 'connect'});
     try {
@@ -113,7 +115,7 @@ export async function loadDocument(file: string) {
     return {...data, readOnly: !!workspaceStore.readOnly};
 }
 export function previewDocument(file: string, source: string) {
-    const rental = /^(listings|locations)\/[^/]+\.md$/.test(file) ? parseRental(source, file) : undefined;
+    const rental = /^(listings|locations)\/[^/]+\.md$/.test(file) ? parseRental(source, file, {render: false}) : undefined;
     return parseDocument(source, file, rental);
 }
 export async function saveDocument(file: string, source: string, version: string) {await ready; return workspace.save(file, source, version);}
@@ -154,6 +156,7 @@ $('#open-drive').addEventListener('click', () => {void connect();});
 $('#open-public-drive').addEventListener('click', async () => {
     const input = prompt('Ссылка на общедоступную папку Google Drive или её ID');
     if (!input || switching) return;
+    $('#error').hidden = true;
     switching = true; buttons();
     report({phase: 'connect'});
     try {const folder = driveFolderLocation(input); const access = new DriveClient({apiKey}); if (folder.resourceKey) access.setResourceKey(folder.id, folder.resourceKey); await activate(await DriveFileStore.open(access, folder.id), folder);}

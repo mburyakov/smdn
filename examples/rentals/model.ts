@@ -36,7 +36,7 @@ export const validId = (id: string) => !!id && !/[/\\\p{Cc}]/u.test(id) && id !=
 const numberRule: PropertyRule = {read: annotation => Number(plainText(annotation)), validate: v => typeof v === 'number' && Number.isFinite(v) && v >= 0};
 
 /** Listings use external id; shared locations use their human-readable name. */
-export function parseRental(source: string, file: string): Rental {
+export function parseRental(source: string, file: string, options: {render?: boolean} = {}): Rental {
     validatePath(file);
     const match = /^(listings|locations)\/([^/]+)\.md$/.exec(file);
     if (!match) throw new Error('Ожидался файл listings/<id>.md или locations/<name>.md');
@@ -117,13 +117,13 @@ export function parseRental(source: string, file: string): Rental {
             else walk(block.children);
         }
     };
-    walk(parseMarkdown(itemContent(source, node)).blocks);
+    walk([...(node.header ? [node.header] : []), ...node.description]);
     const renderRelations = relations.map(relation => ({...relation,
         targetId: relation.error ? undefined : relation.target,
         targetUrl: cardUrl(relation.file ?? `${relation.type === 'location' ? 'locations' : 'listings'}/${relation.target}.md`, relation.target),
     }));
     const links = node.annotations.filter(a => a.url && !/^smdn-ref:/i.test(a.url)).map(a => ({property: a.name, label: plainText(a), url: a.url!}));
-    const own = itemContent(source, node, true);
+    const own = options.render === false ? '' : itemContent(source, node, true);
     const paragraphEnd = own.indexOf('\n\n');
     const headerLinks = new Set(node.annotations.map(annotation => annotation.link));
     const rootLinks = new Set(interpretAnnotations({...document, blocks: [...(node.header ? [node.header] : []), ...node.description]}).links);
@@ -131,7 +131,7 @@ export function parseRental(source: string, file: string): Rental {
     const rootRelations = [...byLink].filter(([link]) => rootLinks.has(link)).map(([, relation]) => relation);
     return {id, file, type: type as Rental['type'], properties: node.properties, relations: rootRelations, photos, source, links,
         updates: node.children.map(update => ({date: String(update.properties.date), properties: update.properties})),
-        html: renderCard(own, document.definitions, renderRelations, file, id, identityProperty, rentalMedia),
+        html: options.render === false ? '' : renderCard(own, document.definitions, renderRelations, file, id, identityProperty, rentalMedia),
         descriptionHtml: paragraphEnd < 0 ? '' : renderCard(own.slice(paragraphEnd + 2), document.definitions, descriptionRelations, file, id, '', rentalMedia)};
 }
 
@@ -268,7 +268,6 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
             chat_links: [...new Map(list.flatMap(listing => listing.chats).map(chat => [chat.url, chat])).values()],
             publications: [...publications, ...additionalPublications],
             viewing_negotiation: viewing ? {seller: value(viewing, 'viewing-seller'), user: value(viewing, 'viewing-user'), conclusion: value(viewing, 'viewing-conclusion'), date: value(viewing, 'viewing-date'), upcoming: value(viewing, 'viewing-upcoming') === 'true'} : null,
-            search_text: group.map(rental => rental.id + ' ' + rental.source).join(' ').toLocaleLowerCase('ru'),
             visible, exclusion: value(lead, 'exclusion'), exclusionReason: value(state, 'status-reason'), order: Number(value(lead, 'order', '1000000')),
         };
     });

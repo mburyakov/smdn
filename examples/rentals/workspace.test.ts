@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {startServer} from '../cards/server.js';
 import {HttpFileStore, StaticFileStore, StorageError, type FileStore, type FileEntry} from '../cards/storage.js';
 import {RentalWorkspace} from './workspace.js';
+import {parseDocument} from './documents.js';
 
 const source = '- [123](smdn: "id") [1400](smdn: "price") [zone1](smdn: "section")\n';
 const index = '# Моя подборка\n\nТекст перед карточкой.\n\n- [Квартира](smdn-ref:listings/123.md#123 "use")\n\n  Моя заметка.\n';
@@ -129,4 +130,43 @@ test('use inspectors expose the original relations and generic named cards can b
     assert.equal(view.cards[0]!.relations[0]!.targetUrl,'/listings/456.md#456');
     assert.equal(view.cards[1]!.use!.error,undefined);
     assert.match(view.cards[1]!.targetHtml!,/Текст критерия/);
+});
+
+test('unopened files retain source and card indexes; explicit uses render their target on demand', async () => {
+    const store = new MemoryStore(), workspace = new RentalWorkspace(store);
+    const notes = '- [Текст](smdn: "name")\n\n  Текст карточки.\n\n' + 'Заметка.\n'.repeat(150_000);
+    store.files.set('notes.md', notes);
+    const home = await workspace.refresh();
+    assert.ok(home.files.includes('notes.md'));
+    assert.ok(store.reads.includes('notes.md'));
+    assert.deepEqual(home.warnings, []);
+    assert.equal(home.units[0]!.listings[0]!.html, '');
+    assert.equal((await workspace.read('notes.md')).source, notes);
+
+    store.files.set('index.md', index + '\n- [Из заметок](smdn-ref:notes.md#Текст "use")\n');
+    const referenced = await workspace.refresh();
+    assert.deepEqual(referenced.warnings, []);
+    assert.match(referenced.cards[1]!.targetHtml!, /Текст карточки/);
+    store.files.set('notes.md', '- [Текст](smdn: "name")\n\n  Исправленная заметка.\n');
+    const fixed = await workspace.refresh();
+    assert.deepEqual(fixed.warnings, []);
+    assert.match(fixed.cards[1]!.targetHtml!, /Исправленная заметка/);
+});
+
+test('a document index contains identities and links without producing HTML or card source copies', () => {
+    const source = '- [Guide](smdn: "name")\n\n  Связь [квартира](smdn-ref:listings/123.md#123 "related").\n';
+    const index = parseDocument(source, 'guide.md', undefined, {render: false});
+    assert.equal(index.html, '');
+    assert.equal(index.cards[0]!.html, '');
+    assert.equal(index.cards[0]!.text, '');
+    assert.equal(index.cards[0]!.identity, 'Guide');
+    assert.equal(index.cards[0]!.relations[0]!.target, '123');
+    assert.equal(index.source, source);
+});
+
+test('backlinks include named cards from unopened document indexes', async () => {
+    const store = new MemoryStore();
+    store.files.set('guide.md', '- [Критерий](smdn: "name") [Квартира](smdn-ref:listings/123.md#123 "context")\n\n  Текст инструкции.\n');
+    const view = await new RentalWorkspace(store).refresh('listings/123.md');
+    assert.ok(view.cards[0]!.incoming?.some(link => link.type === 'context' && link.file === 'guide.md' && link.target === 'Критерий'));
 });
