@@ -1,11 +1,11 @@
-import {showMap} from './map.js';
-import {card as renderUnit,propertyList} from './presentation.js';
+import {showMap,clearMapSelection} from './map.js';
+import {card as renderUnit,propertyList,priceText} from './presentation.js';
 import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
 import {startProgress,stopProgress,updateProgress} from './loading.js';
 const $=selector=>document.querySelector(selector), documentView=$('#document-content'), editor=$('#markdown-editor');
-let snapshot, displayedCards=[], selectedId, baseline, loading=false, saving=false, view='render', navigation=0, renderedRevision='';
+let snapshot, displayedCards=[], selectedId, baseline, loading=false, saving=false, view='map', navigation=0, renderedRevision='';
 const dirty=()=>!!baseline&&editor.value!==baseline.source;
 const canLeave=()=>!saving&&(!dirty()||confirm('В Markdown есть несохранённые изменения. Закрыть без сохранения?'));
 setNavigationGuard(canLeave);
@@ -15,9 +15,11 @@ function relationLinks(relations){return relations.length?relations.map(relation
 function selectCard(id,scroll=false){
  const entry=displayedCards.find(card=>card.id===id);
  selectedId=entry?.id;
+ for(const button of $('#map-card-options').querySelectorAll('[data-map-card]'))button.setAttribute('aria-pressed',String(button.dataset.mapCard===selectedId));
  for(const item of documentView.querySelectorAll('[data-card-id]'))item.classList.toggle('is-active',item.dataset.cardId===selectedId);
+ $('#inspector').hidden=view==='map'&&!entry;
  $('#selection-empty').hidden=!!entry;$('#card-view').hidden=!entry;
- if(!entry)return;
+ if(!entry){if(view==='map')clearMapSelection();return;}
  $('#card-name').textContent=entry.historical?entry.name:entry.unit?.title||entry.name;
  $('#card-name').hidden=!!entry.unit;
  $('#card-position').textContent=`${displayedCards.indexOf(entry)+1} / ${displayedCards.length} · строка ${entry.line}`;
@@ -44,7 +46,8 @@ function draw(data,preview=false){
  hydrate(documentView);
  const hash=decodeURIComponent(location.hash.slice(1));
  const fromHash=displayedCards.find(card=>card.id===hash||card.targetIdentity===hash||card.identity===hash);
- selectCard(fromHash?.id||selectedId||displayedCards[0]?.id,!!fromHash&&!preview);
+ selectCard(fromHash?.id||selectedId||(view==='map'?undefined:displayedCards[0]?.id),!!fromHash&&!preview);
+ if(view==='map')void drawMap();
  find();
 }
 async function refresh(force=false){
@@ -54,6 +57,10 @@ async function refresh(force=false){
  try{
   const next=await loadDocument(file);
   if(sequence!==navigation)return;
+  if(!new URL(location.href).searchParams.has('file')){
+   const firstMap=['collections/paphos-map.md','collections/map.md'].find(file=>next.files.includes(file));
+   if(firstMap){go(firstMap,'',true);return;}
+  }
   snapshot=next;
   files.update(next.files,file);
   if(!baseline||baseline.file!==file||!dirty()){
@@ -69,19 +76,38 @@ async function refresh(force=false){
  finally{loading=false;$('#refresh').disabled=false;stopProgress();if(sequence!==navigation)void refresh(true);}
 }
 function go(file,hash='',replace=false){
- navigation++;selectedId=undefined;baseline=undefined;renderedRevision='';
+ navigation++;selectedId=undefined;baseline=undefined;renderedRevision='';$('#map-card-options').hidden=true;
  const url=new URL(location.href);url.searchParams.set('file',file);url.hash=hash;
  history[replace?'replaceState':'pushState'](null,'',url);void refresh(true);
 }
 window.addEventListener('rentals-navigate',event=>go(event.detail.file,event.detail.hash));
 window.addEventListener('rentals-storage',()=>go(new URL(location.href).searchParams.get('file')||'index.md','',true));
+window.addEventListener('rentals-auth-restored',()=>{void refresh(true);});
 window.addEventListener('popstate',()=>{if(canLeave()){navigation++;baseline=undefined;renderedRevision='';void refresh(true);}});
 $('#home').onclick=event=>{event.preventDefault();openDocument('index.md');};
 function mode(next){
- view=next;$('#render-panel').hidden=view!=='render';$('#markdown-panel').hidden=view!=='markdown';
- $('#render-tab').setAttribute('aria-pressed',String(view==='render'));$('#markdown-tab').setAttribute('aria-pressed',String(view==='markdown'));
+ view=next;document.body.dataset.view=view;
+ $('#map-panel').hidden=view!=='map';$('#render-panel').hidden=view!=='render';$('#markdown-panel').hidden=view!=='markdown';
+ $('#open-zones').setAttribute('aria-pressed',String(view==='map'));$('#render-tab').setAttribute('aria-pressed',String(view==='render'));$('#markdown-tab').setAttribute('aria-pressed',String(view==='markdown'));
+ $('#map-card-options').hidden=true;
  if(view==='render'&&dirty())preview();
+ selectCard(selectedId);
+ if(view==='map')void drawMap();
 }
+function selectMapUnits(units){
+ const entries=units.map(unit=>displayedCards.find(card=>card.unit?.id===unit.id)).filter(Boolean);
+ $('#map-card-options').innerHTML=entries.length>1?entries.map(entry=>`<button type="button" data-map-card="${e(entry.id)}">${e(entry.unit.title)} · ${e(priceText(entry.unit))}</button>`).join(''):'';
+ $('#map-card-options').hidden=entries.length<2;
+ selectCard(entries[0]?.id);
+}
+async function drawMap(){
+ if(!snapshot)return;
+ try{await showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()],context:baseline?.file},selectMapUnits);}
+ catch(reason){error(reason.message);}
+}
+$('#map-card-options').onclick=event=>{const target=event.target.closest('[data-map-card]');if(target)selectCard(target.dataset.mapCard);};
+$('#close-inspector').onclick=()=>selectCard(undefined);
+window.addEventListener('keydown',event=>{if(event.key==='Escape'&&view==='map'&&!document.querySelector('dialog[open]'))selectCard(undefined);});
 $('#render-tab').onclick=()=>mode('render');$('#markdown-tab').onclick=()=>mode('markdown');
 function preview(){
  if(!baseline)return;
@@ -117,11 +143,12 @@ $('#search').oninput=find;$('#search').onkeydown=event=>{if(event.key==='Enter')
 $('#refresh').onclick=()=>void refresh(true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
 setInterval(()=>{if(!document.hidden)void refresh();},30000);
-$('#open-zones').onclick=()=>{if(snapshot)void showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()]},openGallery);};
+$('#open-zones').onclick=()=>mode('map');
 let galleryUnit,photoIndex=0;
 function showPhoto(index){const photos=galleryUnit.photos;photoIndex=(index+photos.length)%photos.length;const photo=photos[photoIndex];$('#gallery-image').removeAttribute('src');$('#gallery-image').dataset.resource=photo.url;$('#gallery-image').alt=`${galleryUnit.title} — фото ${photoIndex+1}`;$('#gallery-count').textContent=`${photoIndex+1} / ${photos.length}`;hydrate($('#gallery'));}
-function openGallery(id,index=0){galleryUnit=snapshot?.units.find(unit=>unit.id===id);if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');$('#gallery').showModal();showPhoto(index);}
+function openGallery(id,index=0){galleryUnit=snapshot?.units.find(unit=>unit.id===id);if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');if(!$('#gallery').open)$('#gallery').showModal();showPhoto(index);}
 document.body.addEventListener('click',event=>{const target=event.target.closest?.('[data-gallery]');if(target)openGallery(target.dataset.gallery,Number(target.dataset.index));});
 $('#gallery-strip').onclick=event=>{const target=event.target.closest('[data-photo]');if(target)showPhoto(Number(target.dataset.photo));};
 $('#close-gallery').onclick=()=>$('#gallery').close();$('#previous-photo').onclick=()=>showPhoto(photoIndex-1);$('#next-photo').onclick=()=>showPhoto(photoIndex+1);
+mode('map');
 void refresh();

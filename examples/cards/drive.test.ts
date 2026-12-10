@@ -99,6 +99,29 @@ class DriveServer {
 }
 const status = (code: number) => (error: unknown) => error instanceof StorageError && error.status === code;
 
+test('a locally expired token triggers reauthorization before any request is sent', async () => {
+    let prompts = 0, requests = 0;
+    const client = new DriveClient(() => { throw new StorageError(401, 'Session expired'); },
+        async () => { requests++; return Response.json({}); }, () => { prompts++; });
+    await assert.rejects(client.metadata('photo'), status(401));
+    assert.equal(prompts, 1);
+    assert.equal(requests, 0);
+    const failure = new DriveClient(() => { throw new Error('Other failure'); }, fetch, () => { prompts++; });
+    await assert.rejects(failure.metadata('photo'), /Other failure/);
+    assert.equal(prompts, 1);
+});
+
+test('a rejected request identifies its token so a delayed 401 cannot revoke a newer session', async () => {
+    let token = 'expired', rejected: string | undefined;
+    const client = new DriveClient(() => token, async () => {
+        token = 'renewed';
+        return Response.json({error: {message: 'Expired'}}, {status: 401});
+    }, value => { rejected = value; });
+    await assert.rejects(client.metadata('photo'), status(401));
+    assert.equal(rejected, 'expired');
+    assert.equal(token, 'renewed');
+});
+
 test('Drive preserves the global receiver required by browser fetch, including explicitly supplied fetch', async context => {
     context.mock.method(globalThis, 'fetch', async function (this: typeof globalThis, _input: string | URL | Request, init?: RequestInit) {
         assert.equal(this, globalThis, 'Native fetch requires the Window/Worker receiver');

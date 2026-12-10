@@ -1,4 +1,4 @@
-import {openFileStore, type FileStore} from '../cards/storage.js';
+import {openFileStore, StorageError, type FileStore} from '../cards/storage.js';
 import {Resources} from '../cards/resources.js';
 import {DriveAuth} from '../cards/drive-auth.js';
 import {DriveClient, DriveFileStore, driveFolderLocation} from '../cards/drive.js';
@@ -18,6 +18,7 @@ let workspaceStore: ArchiveFileStore;
 let auth: DriveAuth | undefined, client: DriveClient | undefined;
 let apiKey = '', switching = false, epoch = 0, resourceGeneration = 0, lastRevision = '';
 let canLeave = () => true;
+let authorizationRequired = false;
 export function setNavigationGuard(guard: () => boolean) {canLeave = guard;}
 const changed = () => window.dispatchEvent(new Event('rentals-storage'));
 const report: ProgressReporter = detail => window.dispatchEvent(new CustomEvent('rentals-progress', {detail}));
@@ -29,8 +30,19 @@ function loadImage(image: HTMLImageElement) {
         const path = image.dataset.mediaPath ?? decodeURIComponent(image.dataset.resource!.replace(/^\//, ''));
         const within = image.dataset.mediaRoot ?? (/^(listings|locations|buildings|sources)\/[^/]+\//.exec(path)?.[0].slice(0, -1));
         void resources.url(path, within).then(url => {
-            if (epoch === currentEpoch && resourceGeneration === generation && image.dataset.loadedResource === token && image.isConnected) image.src = url;
-        }, error => {image.alt = 'Фото недоступно'; image.title = error.message; delete image.dataset.loadedResource;});
+            if (epoch === currentEpoch && resourceGeneration === generation && image.dataset.loadedResource === token && image.isConnected) {
+                image.src = url;
+                if (image.dataset.failedAlt !== undefined) {
+                    image.alt = image.dataset.failedAlt; delete image.dataset.failedAlt;
+                    image.removeAttribute('title');
+                }
+            }
+        }, error => {
+            if (epoch !== currentEpoch || resourceGeneration !== generation || image.dataset.loadedResource !== token) return;
+            image.dataset.failedAlt ??= image.alt;
+            image.alt = error instanceof StorageError && error.status === 401 ? 'Для загрузки фото войдите в Google' : 'Фото недоступно';
+            image.title = error.message; delete image.dataset.loadedResource;
+        });
 }
 const imageObserver = new IntersectionObserver(entries => {
     for (const entry of entries) if (entry.isIntersecting) loadImage(entry.target as HTMLImageElement);
@@ -58,6 +70,24 @@ async function activate(next: FileStore, folder?: {id: string; resourceKey?: str
     history.replaceState(null, '', url); buttons(); changed();
 }
 function showError(error: unknown) {$('#error').hidden = false; $('#error').textContent = (error as Error).message;}
+function requireAuthorization(rejectedToken?: string) {
+    // A delayed 401 from an earlier request must not revoke a newly issued token.
+    if (rejectedToken && auth?.connected && auth.accessToken() !== rejectedToken) return;
+    auth?.disconnect(); buttons();
+    if (authorizationRequired) return;
+    authorizationRequired = true;
+    $('#auth-error').textContent = '';
+    $<HTMLDialogElement>('#auth-dialog').showModal();
+}
+function authorizationRestored() {
+    authorizationRequired = false;
+    $<HTMLDialogElement>('#auth-dialog').close();
+    resources.dispose(); resources = new Resources(workspaceStore);
+    resourceGeneration++;
+    hydrate(document);
+    if ($<HTMLDialogElement>('#gallery').open) hydrate($('#gallery'), true);
+    window.dispatchEvent(new Event('rentals-auth-restored'));
+}
 function buttons() {
     $<HTMLButtonElement>('#open-drive').disabled = switching || !auth;
     $('#open-drive').title = auth ? '' : 'Подключение Google Drive не настроено';
@@ -74,7 +104,7 @@ async function connect() {
         const reconnecting = store instanceof DriveFileStore && !store.anonymous && !auth.connected;
         if (!auth.connected) {await auth.initialize(); await auth.signIn();}
         const query = new URL(location.href).searchParams, id = query.get('drive');
-        if (reconnecting) {changed(); return;}
+        if (reconnecting) {authorizationRestored(); return;}
         if (id && (!(store instanceof DriveFileStore) || store.anonymous)) {
             const key = query.get('resourcekey'); if (key) client.setResourceKey(id, key);
             await activate(await DriveFileStore.open(client, id), {id, resourceKey: key ?? undefined});
@@ -84,7 +114,11 @@ async function connect() {
             const folder = await chooseDriveFolder(client, id ?? remembered);
             if (folder) await activate(await DriveFileStore.open(client, folder.id), folder);
         }
-    } catch (error) {showError(error);} finally {switching = false; buttons(); finishProgress();}
+        if (authorizationRequired) authorizationRestored();
+    } catch (error) {
+        if ($<HTMLDialogElement>('#auth-dialog').open) $('#auth-error').textContent = (error as Error).message;
+        else showError(error);
+    } finally {switching = false; buttons(); finishProgress();}
 }
 const ready = (async () => {
     store = initialStore = await openFileStore(new URL('./storage.json', location.href));
@@ -96,15 +130,19 @@ const ready = (async () => {
         const config = await response.json(); apiKey = config.apiKey ?? '';
         if (config.clientId) {
             auth = new DriveAuth(config.clientId);
-            client = new DriveClient(() => auth!.accessToken(), fetch, () => {auth!.disconnect(); buttons();});
+            client = new DriveClient(() => auth!.accessToken(), fetch, requireAuthorization);
             void auth.initialize().catch(showError);
         }
         const query = new URL(location.href).searchParams, id = query.get('drive'), key = query.get('resourcekey');
         if (id) {
             const access = auth?.connected ? client : apiKey ? new DriveClient({apiKey}) : undefined;
             if (access) {if (key) access.setResourceKey(id, key); await activate(await DriveFileStore.open(access, id), {id, resourceKey: key ?? undefined});}
+            else if (auth) requireAuthorization();
         }
-    } catch (error) {showError(error);}
+    } catch (error) {
+        showError(error);
+        if (new URL(location.href).searchParams.has('drive') && auth && !auth.connected && error instanceof StorageError && [401, 403, 404].includes(error.status)) requireAuthorization();
+    }
     buttons();
 })();
 export async function loadDocument(file: string) {
@@ -157,6 +195,12 @@ export function hydrate(container: ParentNode, eager = false) {
     }
 }
 $('#open-drive').addEventListener('click', () => {void connect();});
+$('#auth-sign-in').addEventListener('click', async () => {
+    $<HTMLButtonElement>('#auth-sign-in').disabled = true;
+    try { await connect(); }
+    finally { $<HTMLButtonElement>('#auth-sign-in').disabled = false; }
+});
+$('#auth-later').addEventListener('click', () => { $<HTMLDialogElement>('#auth-dialog').close(); });
 $('#open-public-drive').addEventListener('click', async () => {
     const input = prompt('Ссылка на общедоступную папку Google Drive или её ID');
     if (!input || switching) return;

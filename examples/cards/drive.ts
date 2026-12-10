@@ -20,7 +20,7 @@ export class DriveClient {
     readonly anonymous: boolean;
     private resourceKeys = new Map<string, string>();
 
-    constructor(private access: (() => string) | {apiKey: string}, private fetcher: typeof fetch = fetch, private unauthorized = () => {}) {
+    constructor(private access: (() => string) | {apiKey: string}, private fetcher: typeof fetch = fetch, private unauthorized: (token?: string) => void = () => {}) {
         this.anonymous = typeof access !== 'function';
         if (typeof access !== 'function' && !access.apiKey) throw new Error('Не задан GOOGLE_API_KEY');
     }
@@ -37,7 +37,15 @@ export class DriveClient {
 
     async request(url: URL, init: RequestInit = {}, resourceIds?: readonly string[]): Promise<Response> {
         const headers = new Headers(init.headers);
-        if (typeof this.access === 'function') headers.set('Authorization', 'Bearer ' + this.access());
+        let token: string | undefined;
+        if (typeof this.access === 'function') {
+            try { token = this.access(); }
+            catch (error) {
+                if (error instanceof StorageError && error.status === 401) this.unauthorized();
+                throw error;
+            }
+            headers.set('Authorization', 'Bearer ' + token);
+        }
         else {
             if (!['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase())) throw new StorageError(405, 'Просмотр без входа доступен только для чтения');
             url = new URL(url);
@@ -53,7 +61,7 @@ export class DriveClient {
         // Native fetch requires the Window/Worker receiver in some browsers.
         const response = await this.fetcher.call(globalThis, url, {...init, headers, cache: 'no-store', ...(this.anonymous ? {credentials: 'omit' as const} : {})});
         if (!response.ok) {
-            if (response.status === 401 && !this.anonymous) this.unauthorized();
+            if (response.status === 401 && !this.anonymous) this.unauthorized(token);
             const body = await response.json().catch(() => undefined) as {error?: {message?: string; errors?: {reason?: string}[]}} | undefined;
             const limited = body?.error?.errors?.some(error => /limit|quota/i.test(error.reason ?? ''));
             throw new StorageError(limited ? 429 : response.status, response.status === 401 && !this.anonymous
