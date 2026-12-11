@@ -189,6 +189,7 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
         unit.listings = current.length ? current : uncertain.length ? uncertain : unit.listings;
         return {
             ...unit,
+            title: value(m.root, 'title'),
             format: 'markdown',
             history_file: m.root.file.replace(/index\.md$/, 'history.md'),
             source_key: m.source?.id,

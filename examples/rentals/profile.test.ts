@@ -58,6 +58,15 @@ test('short-term classification belongs to the apartment and does not close an a
     assert.notEqual(unit.map_color, buildCatalogue([card('other'), sourceCard]).units[0]!.map_color);
     assert.equal(value(duplicate, 'status'), 'active');
 });
+test('the apartment keeps its authored name when a linked building is named by its street address', () => {
+    const listing = parseRental(text('[Дом](../../buildings/nilea/index.md "smdn:building")', 'Reference: [CY23085](smdn: "reference-number").').replace('# Квартира', '# NILEA COURT VI'), 'listings/nilea-vi/index.md', {render: false});
+    const building = parseRental('# 2 AGIOU AMBROSIOU, PAPHOS, 8049\n', 'buildings/nilea/index.md', {render: false});
+    const catalogue = buildCatalogue([listing, building, sourceCard]);
+    assert.deepEqual(catalogue.warnings, []);
+    assert.equal(catalogue.units[0]!.title, 'NILEA COURT VI');
+    assert.equal(catalogue.units[0]!.listings[0]!.display_id, 'CY23085');
+    assert.equal(catalogue.units[0]!.complex, '2 AGIOU AMBROSIOU, PAPHOS, 8049');
+});
 test('changing zone geometry changes membership without changing marker appearance; fake pins never select a zone', () => {
     const a = card('one', '[awaiting_reply](smdn: "object-status") [дом](geo:5,5 "smdn:object-location") [building](smdn: "object-location-precision")');
     const zones = {
