@@ -2,9 +2,16 @@
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Документ и квартиры · SMdN</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./style.css"></head>
 <body data-view="map">
-<header class="topbar"><a class="brand" id="home" href="?file=index.md">SMdN <span>/ КВАРТИРЫ</span></a><div class="file-picker"><div class="file-picker-control"><input id="file-name" role="combobox" aria-label="Файл проекта или ID квартиры" aria-autocomplete="list" aria-controls="file-options" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Файл или ID квартиры…" disabled><button id="file-toggle" type="button" aria-label="Показать файлы" aria-controls="file-options" aria-expanded="false" disabled>⌄</button></div><div id="file-options" role="listbox" aria-label="Файлы проекта" hidden></div></div><div class="top-actions"><span id="storage-name"></span><button id="open-drive" disabled>Google Drive</button><button id="open-public-drive" disabled>Открыть по ссылке</button><button id="leave-drive" hidden>Отключить</button><button id="refresh">Обновить</button><span id="freshness" aria-live="polite"></span></div></header>
-<p id="error" class="error" role="alert" hidden></p>
+<header class="topbar">
+<a class="brand" id="home" href="?file=index.md">SMdN <span>/ КВАРТИРЫ</span></a>
+<div class="file-picker"><div class="file-picker-control"><input id="file-name" role="combobox" aria-label="Файл проекта или ID квартиры" aria-autocomplete="list" aria-controls="file-options" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Файл или ID квартиры…" disabled><button id="file-toggle" type="button" aria-label="Показать файлы" aria-controls="file-options" aria-expanded="false" disabled>⌄</button></div><div id="file-options" role="listbox" aria-label="Файлы проекта" hidden></div></div>
+<div class="top-actions"><details id="storage-menu" class="storage-menu"><summary aria-label="Настройки хранилища"><span id="storage-name">Хранилище</span><span aria-hidden="true">⌄</span></summary><div class="storage-menu-panel"><button id="open-drive" disabled>Google Drive</button><button id="open-public-drive" disabled>Открыть по ссылке</button><button id="leave-drive" hidden>Отключить</button></div></details><button id="refresh">Обновить</button></div>
+<div class="toolbar-status">
+<span id="freshness" aria-live="polite"></span>
 <section id="load-progress" class="load-progress" aria-label="Загрузка архива" hidden><div><span id="load-progress-label" role="status" aria-live="polite">Подключаю хранилище…</span><small id="load-progress-elapsed"></small></div><progress id="load-progress-bar" max="100" aria-label="Загрузка архива"></progress><small id="load-progress-detail"></small></section>
+</div>
+</header>
+<p id="error" class="error" role="alert" hidden></p>
 <main class="document-workspace">
 <section class="document-pane" aria-labelledby="document-title">
 <header class="document-heading"><h1 id="document-title">Карта квартир</h1><nav aria-label="Режим просмотра"><button id="open-zones" aria-pressed="true">Карта</button><button id="render-tab" aria-pressed="false">Документ</button><button id="markdown-tab" aria-pressed="false">Markdown</button></nav></header>

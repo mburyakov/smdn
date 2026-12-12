@@ -5,6 +5,8 @@ import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
 import {startProgress,stopProgress,updateProgress} from './loading.js';
 const $=selector=>document.querySelector(selector), documentView=$('#document-content'), editor=$('#markdown-editor');
+document.addEventListener('click',event=>{const menu=$('#storage-menu');if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')$('#storage-menu').open=false;});
 let snapshot, displayedCards=[], selectedId, baseline, loading=false, saving=false, view='map', navigation=0, renderedRevision='';
 const dirty=()=>!!baseline&&editor.value!==baseline.source;
 const canLeave=()=>!saving&&(!dirty()||confirm('В Markdown есть несохранённые изменения. Закрыть без сохранения?'));
