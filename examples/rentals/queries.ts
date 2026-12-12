@@ -28,6 +28,7 @@ export function readQuery(source: string, file: string) {
         source: sourceLink?.url ? resolvePath(file, decodeURIComponent(sourceLink.url)) : '',
         zone: text('zone'),
         includeUncertainZone: yes('zone-include-uncertain'),
+        excludeFloors: annotations.filter(a => a.name === 'query-exclude-floor').map(plainText),
         status: text('status'),
         viewed: yes('viewed'),
         viewings: yes('viewings'),

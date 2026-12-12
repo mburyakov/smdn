@@ -9,6 +9,7 @@ import {
 import {readCriteria, readQuery} from './queries.js';
 import {buildArchive} from './pack.js';
 import {parseDocument} from './documents.js';
+import {isGroundFloor} from './profile.js';
 
 export interface CollectionOptions extends LegacyOptions {
     source?: string;
@@ -70,6 +71,13 @@ export async function buildCollections(folder: string, options: CollectionOption
             if (q.viewings && !(unit.status?.value === 'viewing_scheduled' && unit.viewing_at && Date.parse(unit.viewing_at) >= now.getTime())) return false;
             const publications = unit.all_listing_ids.map(id => byId.get(id)!).filter(r => (!q.active || value(r, 'status', 'unknown') !== 'closed') && (!q.source || r.relations.some(rel => rel.type === 'source' && rel.file === q.source)));
             if (!publications.length) return false;
+            if (q.excludeFloors.length) {
+                const primary = byId.get(unit.primary_listing_id)!;
+                const acceptedFloor = primary.floorScope === 'object' ? value(primary, 'floor') : '';
+                const floors = acceptedFloor ? [acceptedFloor] : publications.filter(r => value(r, 'status', 'unknown') !== 'closed').map(r => value(r, 'floor')).filter(Boolean);
+                const excluded = (floor: string) => q.excludeFloors.some(other => isGroundFloor(floor) && isGroundFloor(other) || floor.trim().toLowerCase() === other.trim().toLowerCase());
+                if (floors.length && floors.every(excluded)) return false;
+            }
             if (through && !publications.some(r => value(r, 'available-from') && value(r, 'available-from') <= through)) return false;
             const inRegionZone = unit.possible_zone_ids?.some(id => !q.regionZones.length || q.regionZones.includes(id));
             if (q.region && criteria.areaPattern && !publications.some(r => new RegExp(criteria.areaPattern!, 'i').test(value(r, 'address') + ' ' + value(r, 'title') + ' ' + r.links.filter(l => l.property === 'url').map(l => l.url).join(' '))) && !inRegionZone) return false;
