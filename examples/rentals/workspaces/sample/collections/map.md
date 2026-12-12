@@ -2,6 +2,8 @@
 
 Актуальные: [да](smdn: "query-active"). Применить критерии: [да](smdn: "query-criteria"). Регион из критериев: [да](smdn: "query-region").
 
+Зоны на карте: [Район у моря](../zones.geojson#zone1 "smdn:map-zone").
+
 ## Results
 
 Квартир: **2**.

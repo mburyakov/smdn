@@ -5,18 +5,10 @@ import {renderDocument} from '../cards/render.js';
 import {cardUrl} from '../cards/address.js';
 import {resolvePath, validatePath} from '../cards/paths.js';
 import {rentalMedia} from './media.js';
+import {objectLabels} from './statuses.js';
+export {objectLabels} from './statuses.js';
 
 export const cardFile = /^(listings|buildings|sources)\/([^/]+)\/index\.md$/;
-export const objectLabels: Record<string, string> = {
-    none: 'Без решения',
-    awaiting_reply: 'Ждём ответа',
-    needs_reply: 'Нужно ответить',
-    viewing_scheduled: 'Просмотр согласован',
-    viewed: 'Просмотр состоялся',
-    manual_rejected: 'Неинтересно вручную',
-    short_term: 'Краткосрочное',
-    unavailable: 'Квартира недоступна'
-};
 const publicationLabels: Record<string, string> = {
     active: 'Объявление актуально',
     closed: 'Объявление закрыто',

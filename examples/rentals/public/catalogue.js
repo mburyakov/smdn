@@ -1,9 +1,10 @@
 import {showMap,clearMapSelection} from './map.js';
-import {card as renderUnit,propertyList,priceText} from './presentation.js';
+import {card as renderUnit,propertyList,priceText,highlightStatuses} from './presentation.js';
 import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
 import {startProgress,stopProgress,updateProgress} from './loading.js';
+import {readMapZones} from '../map-zones.ts';
 const $=selector=>document.querySelector(selector), documentView=$('#document-content'), editor=$('#markdown-editor');
 document.addEventListener('click',event=>{const menu=$('#storage-menu');if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')$('#storage-menu').open=false;});
@@ -28,6 +29,7 @@ function selectCard(id,scroll=false){
  $('#card-source').href=entry.url;$('#card-source').hidden=!entry.use;
  $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit,entry.properties,entry.targetIdentity||entry.identity):entry.properties?.length?propertyList(entry.properties):entry.targetHtml||entry.html;
  $('#outgoing').innerHTML=relationLinks(entry.relations||[]);$('#incoming').innerHTML=relationLinks(entry.incoming||[]);
+ highlightStatuses($('#card-body'));
  hydrate($('#inspector'));
  if(scroll)documentView.querySelector(`[data-card-id="${entry.id}"]`)?.scrollIntoView({block:'nearest'});
 }
@@ -45,6 +47,7 @@ function draw(data,preview=false){
   if(heading)heading.after(embed);else item.append(embed);
  }
  $('#document-title').textContent=data.title;
+ highlightStatuses(documentView);
  hydrate(documentView);
  const hash=decodeURIComponent(location.hash.slice(1));
  const fromHash=displayedCards.find(card=>card.id===hash||card.targetIdentity===hash||card.identity===hash);
@@ -104,7 +107,7 @@ function selectMapUnits(units){
 }
 async function drawMap(){
  if(!snapshot)return;
- try{await showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()],context:baseline?.file},selectMapUnits);}
+ try{await showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()],context:baseline?.file,mapZones:readMapZones(editor.value,baseline.file)},selectMapUnits);}
  catch(reason){error(reason.message);}
 }
 $('#map-card-options').onclick=event=>{const target=event.target.closest('[data-map-card]');if(target)selectCard(target.dataset.mapCard);};

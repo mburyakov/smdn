@@ -3,6 +3,7 @@ import * as legacy from './legacy-model.js';
 import {cardFile, isGroundFloor, objectLabels, parseCard, point, price} from './profile.js';
 import {type Point, type Zones, zonesFor} from './geography.js';
 import {distanceMeters} from './geo.mjs';
+import {objectColors} from './statuses.js';
 
 export type {Rental, Photo} from './legacy-model.js';
 export {value, values, validId, availabilityWindow, renderNotes} from './legacy-model.js';
@@ -166,16 +167,6 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
         }
     }
     const result = legacy.buildCatalogue(normalized, now, {...options, includeHidden: true, preserveOrder: true});
-    const colors: Record<string, string> = {
-        none: '#64748b',
-        awaiting_reply: '#2563eb',
-        needs_reply: '#d97706',
-        viewing_scheduled: '#9333ea',
-        viewed: '#168366',
-        manual_rejected: '#78716c',
-        short_term: '#db2777',
-        unavailable: '#475569'
-    };
     const units: Unit[] = result.units.map(unit => {
         const m = metadata.get(unit.primary_listing_id)!, state = value(m.root, 'object-status', 'none');
         const sourceLabel = m.source ? value(m.source, 'title') : 'Источник';
@@ -205,7 +196,7 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
             source_inactive: allClosed,
             visible: true,
             viewed: state === 'viewed' || value(m.root, 'object-viewed') === 'true',
-            map_color: colors[state] ?? colors.none!,
+            map_color: objectColors[state] ?? objectColors.none!,
             map_label: objectLabels[state] ?? state,
             map_dash: m.certainty === 'confirmed' && !['area', 'street'].includes(m.precision) ? '' : '4 4',
             map_fill_opacity: m.certainty === 'fake' ? '0.2' : '0.8',

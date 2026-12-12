@@ -1,4 +1,6 @@
 import {escapeHTML as e} from './markdown.js';
+import {mapColor} from '../map-style.ts';
+import {objectStatusColor} from '../statuses.ts';
 const statusLabels={awaiting_reply:'Ждём ответа',needs_reply:'Нужно ответить',viewed:'Был просмотр',viewing_scheduled:'Назначен просмотр',rented:'Неактуально',not_interested:'Неинтересно',short_term:'Краткосрочное'};
 const safeURL=url=>{try{const u=new URL(url,location.origin);return ['http:','https:'].includes(u.protocol)?u.href:'#';}catch{return '#';}};
 const money=(price,currency)=>price!=null?new Intl.NumberFormat('ru-RU',{...(currency?{style:'currency',currency}:{}),maximumFractionDigits:0}).format(price):'';
@@ -8,6 +10,14 @@ export const priceText=unit=>{const currencies=values(unit,'currency'),prefix=un
 const bedText=unit=>values(unit,'bedrooms').map(beds).join(' / ')||'Квартира';
 const mapURL=coords=>`https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
 const coordsText=coords=>`${Number(coords.latitude).toFixed(6)}, ${Number(coords.longitude).toFixed(6)}`;
+const highlight=(text,color,classes='')=>`<span class="${classes}${color?' status-highlight':''}"${color?` style="--status-color:${e(color)}"`:''}>${e(text)}</span>`;
+export function highlightStatuses(root){
+ for(const element of root.querySelectorAll('[data-property="object-status"]')){
+  const color=objectStatusColor(element.textContent);
+  element.classList.toggle('status-highlight',!!color);
+  if(color)element.style.setProperty('--status-color',color);else element.style.removeProperty('--status-color');
+ }
+}
 export function publicationMeta(unit,preferredId=unit.primary_listing_id,{compact=false}={}){
  const all=unit.publications||unit.listings;
  const publications=[all.find(p=>p.id===preferredId)||all[0]].filter(Boolean);
@@ -24,7 +34,7 @@ export function mapPreview(unit){
  const lead=unit.listings.find(l=>l.id===unit.primary_listing_id)||unit.listings[0],features=lead?.features||{},photos=unit.photos||[];
  const facts=[bedText(unit),features['Property area']&&!/^0\s/.test(features['Property area'])?features['Property area']:'',features.Floor?`Этаж: ${features.Floor}`:''].filter(Boolean);
  const undecided=!unit.status||unit.status.value==='none',precise=unit.location_certainty==='confirmed'&&!['area','street'].includes(unit.location_precision);
- return `<article class="map-preview"><div class="map-preview-heading">${photos.length?`<button type="button" class="map-preview-photo" data-gallery="${e(unit.id)}" data-index="0" aria-label="Открыть фотографии: ${e(unit.title)}"><img data-resource="${e(photos[0].url)}" alt="${e(unit.title)}" loading="lazy"><span>${photos.length} фото</span></button>`:''}<div class="map-preview-main"><strong class="map-preview-price">${e(priceText(unit)||'Цена не указана')}</strong><h3>${e(unit.title)}</h3></div></div><p class="map-preview-facts">${facts.map(e).join(' · ')}</p><div class="map-preview-status"><span class="map-preview-state${undecided?' is-undecided':''}">${e(unit.status_text||'Без решения')}</span><span class="map-preview-location${precise?' is-confirmed':''}" title="${e(unit.map_note||'')}">${e(previewLocation(unit))}</span></div>${publicationMeta(unit,undefined,{compact:true})}<button type="button" class="map-preview-open" data-map-open="${e(unit.id)}">Открыть карточку →</button></article>`;
+ return `<article class="map-preview"><div class="map-preview-heading">${photos.length?`<button type="button" class="map-preview-photo" data-gallery="${e(unit.id)}" data-index="0" aria-label="Открыть фотографии: ${e(unit.title)}"><img data-resource="${e(photos[0].url)}" alt="${e(unit.title)}" loading="lazy"><span>${photos.length} фото</span></button>`:''}<div class="map-preview-main"><strong class="map-preview-price">${e(priceText(unit)||'Цена не указана')}</strong><h3>${e(unit.title)}</h3></div></div><p class="map-preview-facts">${facts.map(e).join(' · ')}</p><div class="map-preview-status">${highlight(unit.status_text||'Без решения',undecided?undefined:mapColor(unit.map_color),'map-preview-state'+(undecided?' is-undecided':''))}<span class="map-preview-location${precise?' is-confirmed':''}" title="${e(unit.map_note||'')}">${e(previewLocation(unit))}</span></div>${publicationMeta(unit,undefined,{compact:true})}<button type="button" class="map-preview-open" data-map-open="${e(unit.id)}">Открыть карточку →</button></article>`;
 }
 function complexHeading(unit){const info=unit.complex_info,lead=unit.listings.find(l=>l.id===unit.primary_listing_id)||unit.listings[0],c=unit.coordinates;return `<header class="location"><div><p class="eyebrow">ЛОКАЦИЯ / КОМПЛЕКС</p><h2>${e(unit.title)}</h2>${info?`<p>${e(info.description)}</p><small>${e(info.construction)}</small>`:''}${lead.location&&lead.location!==unit.complex?`<p>${e(lead.location)}</p>`:''}${c?`<small>${e(coordsText(c))}</small>`:''}</div>${c?`<div class="location-map">${unit.map_image?`<a href="${e(unit.map_image)}" target="_blank" title="Открыть карту крупно"><img data-resource="${e(unit.map_image)}" loading="lazy" alt="Карта: ${e(unit.complex)}"></a>`:''}<a href="${e(mapURL(c))}" target="_blank" rel="noreferrer">Открыть на карте ↗</a></div>`:''}</header>`;}
 function photos(unit){const all=unit.photos;if(!all.length)return '<div class="no-photo">Фотографий в архиве нет</div>';return `<button class="hero-photo" data-gallery="${e(unit.id)}" data-index="0" aria-label="Открыть все ${all.length} фото"><img data-resource="${e(all[0].url)}" loading="lazy" alt="${e(unit.title)} — фото 1"><span class="photo-count">${all.length} фото · Смотреть</span></button><div class="thumbnails">${all.slice(1,5).map((p,i)=>`<button data-gallery="${e(unit.id)}" data-index="${i+1}" aria-label="Фото ${i+2} из ${all.length}"><img data-resource="${e(p.url)}" loading="lazy" alt="${e(unit.title)} — фото ${i+2}">${i===3&&all.length>5?`<span class="more">+${all.length-5}</span>`:''}</button>`).join('')}</div>`;}
@@ -40,11 +50,12 @@ const propertyLabels={price:'Цена','object-status':'Решение',status:'
 const propertyOrder=['price','object-status','status','source','url','published-at','bedrooms','floor','area','bathrooms','object-viewing-at','available-from','address','building','object-location','object-location-precision','location','location-status','checked-at'];
 export function propertyList(rows=[]){
  const rank=name=>{const index=propertyOrder.indexOf(name);return index<0?propertyOrder.length:index;};
- return `<dl class="inspector-properties">${rows.map((row,index)=>({...row,index})).sort((a,b)=>rank(a.name)-rank(b.name)||a.index-b.index).map(row=>{
+ return `<dl class="inspector-properties">${rows.filter(row=>row.name!=='source').map((row,index)=>({...row,index})).sort((a,b)=>rank(a.name)-rank(b.name)||a.index-b.index).map(row=>{
   let href=row.url;
   if(href?.startsWith('geo:'))href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(href.slice(4));
   const internal=href?.startsWith('/'),external=href&&/^https?:/i.test(href);
-  const value=internal||external?`<a href="${e(href)}"${external?' target="_blank" rel="noreferrer"':''}>${e(row.value)}${external?' ↗':''}</a>`:e(row.value);
+  const color=row.name==='object-status'?objectStatusColor(row.value):undefined;
+  const value=color?highlight(row.value,color):internal||external?`<a href="${e(href)}"${external?' target="_blank" rel="noreferrer"':''}>${e(row.value)}${external?' ↗':''}</a>`:e(row.value);
   return `<dt title="${e(row.name)}">${e(propertyLabels[row.name]||row.name)}${row.scope==='comments'?'<small>из заметок</small>':''}</dt><dd data-field="${e(row.name)}">${value}${row.note?`<small class="property-note">${e(row.note)}</small>`:''}</dd>`;
  }).join('')}</dl>`;
 }

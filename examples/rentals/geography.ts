@@ -7,7 +7,7 @@ export interface Point {
 
 export interface Zones {
     boundary_margin_m?: number;
-    uncertain_boundaries?: { coordinates: [number, number][]; margin_m: number }[];
+    uncertain_boundaries?: { coordinates: [number, number][]; margin_m: number; zone_ids?: string[] }[];
     features: {
         properties: { id: string; name?: string; [key: string]: unknown };
         geometry: { type: string; coordinates: any }

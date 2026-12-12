@@ -3,6 +3,7 @@ import {readWorkspaceFile,hydrate} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {priceText,mapPreview} from './presentation.js';
 import {markerStyle, featureStyle, mapColor} from '../map-style.ts';
+import {selectMapZones} from '../map-zones.ts';
 
 let map,markers,boundaries,selectedMarker,selectedUnitId,previewMarker,lastContext,generation=0;
 export function clearMapSelection(){previewMarker?.closeTooltip();selectedMarker?.getElement?.()?.classList.remove('is-selected');selectedMarker=undefined;selectedUnitId=undefined;}
@@ -60,7 +61,7 @@ function layoutPrices(){
     }
 }
 export async function showMap(data,onSelect) {
-    const current=++generation,fit=!map||lastContext!==data.context;
+    const context=JSON.stringify([data.context,data.mapZones]),current=++generation,fit=!map||lastContext!==context;
     if(!map) {
         map=L.map('zones-map');map.fitWorld();
         map.createPane('rental-points').style.zIndex='450';
@@ -99,18 +100,25 @@ export async function showMap(data,onSelect) {
     }
     document.querySelector('#zones-status').textContent=`На карте: ${groups.length} из ${data.units.length}. Без геометки: ${data.units.length-withPoint.length}. Скрыто по данным: ${withPoint.length-groups.length}.`;
     try {
-        const resource=await readWorkspaceFile('zones.geojson');
-        const zones=JSON.parse(await resource.blob.text());
+        const files=new Map();
+        if(data.mapZones===undefined)files.set('zones.geojson',undefined);
+        else for(const ref of data.mapZones){if(!files.has(ref.file))files.set(ref.file,[]);files.get(ref.file).push(ref.id);}
+        const overlays=await Promise.all([...files].map(async([file,ids])=>{
+            const resource=await readWorkspaceFile(file);
+            return selectMapZones(JSON.parse(await resource.blob.text()),ids);
+        }));
         if(current!==generation)return;
         boundaries=L.layerGroup().addTo(map);
+        for(const zones of overlays){
         const area=L.geoJSON(zones,{style:feature=>featureStyle(feature.properties),onEachFeature:(feature,layer)=>{const properties=feature.properties||{};layer.bindPopup(e(properties.name||''));legendItem(zoneLegend,properties.name,properties.stroke);}}).addTo(boundaries);
         for(const boundary of zones.uncertain_boundaries||[])L.polyline(boundary.coordinates,featureStyle(boundary)).bindPopup(e(boundary.name)).addTo(boundaries);
         if(area.getBounds().isValid())bounds.extend(area.getBounds());
+        }
     }catch(error){if(current!==generation)return;document.querySelector('#zones-status').textContent+=` Границы зон недоступны: ${error.message}`;}
     if(current!==generation)return;
     const legendGroup=(label,items,className)=>items.size?`<div class="legend-group ${className}" role="group" aria-label="${e(label)}"><strong>${e(label)}:</strong>${[...items.values()].join('')}</div>`:'';
     document.querySelector('#map-legend').innerHTML=legendGroup('Статус квартиры',statuses,'legend-statuses')+legendGroup('Границы зон',zoneLegend,'legend-boundaries')+(groups.some(u=>u.format==='markdown')?'<div>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</div>':'');
-    if(fit&&bounds.isValid()){map.fitBounds(bounds,{padding:[35,35]});lastContext=data.context;}
+    if(fit&&bounds.isValid()){map.fitBounds(bounds,{padding:[35,35]});lastContext=context;}
     if(!groups.length)document.querySelector('#zones-status').textContent='В этом документе нет квартир с геометками. Выберите подборку в списке файлов.';
     requestAnimationFrame(()=>{map.invalidateSize();layoutPrices();});
 }
