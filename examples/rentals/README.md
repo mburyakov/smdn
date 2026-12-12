@@ -12,6 +12,10 @@ npm --prefix examples/rentals start -- /абсолютный/путь/workspace
 
 По умолчанию открывается workspaces/sample, адрес — http://localhost:4175. Google Drive настраивается через .env.local по образцу .env.example; личные файлы в сборку не входят.
 
+Если папка Drive уже синхронизирована на компьютере, запускайте сервер прямо на ней: `npm --prefix examples/rentals start -- "$PWD/google-drive"`. Symlink google-drive ведёт к единственному личному workspace; отдельная копия workspaces/local не требуется. collections и pack также запускаются для google-drive.
+
+В workspaces остаётся учебный sample. Исторические резервные копии и журналы личных исследований хранятся вне проекта.
+
 ## Структура workspace
 
 ```text
@@ -56,6 +60,8 @@ location — пин источника, object-location — уточнённая
 ```
 
 Поддерживаются query-active, query-source (ссылка на карточку источника), query-zone (ID полигона), query-status, query-viewed, query-viewings, query-unknown-location, query-criteria, query-automatic-rejected, query-region, query-region-zones, query-bedrooms, query-sort и query-available-within-months. Условия сочетаются. Неизвестная актуальность сохраняется в архиве и не приравнивается к подтверждённой активности.
+
+query-zone выбирает подтверждённые места. Дополнительный `[да](smdn: "query-zone-include-uncertain")` включает также возможное попадание: подборка показывает подтверждённые места и кандидатов отдельными разделами, сохраняя сомнение в исходных координатах. С query-unknown-location остаются только кандидаты.
 
 query-region выбирает регион по area-pattern из rules.md, включая квартиры с неполным адресом, попадающие в зоны. В каталоге с несколькими городами query-region-zones ограничивает этот географический запасной вариант: например, `[zone1, zone2, zone3](smdn: "query-region-zones")` сохраняет зону другого города в отдельной подборке. Без списка сохраняется прежняя проверка по всем зонам.
 

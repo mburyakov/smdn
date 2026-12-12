@@ -27,6 +27,7 @@ export function readQuery(source: string, file: string) {
         bedrooms: text('bedrooms'),
         source: sourceLink?.url ? resolvePath(file, decodeURIComponent(sourceLink.url)) : '',
         zone: text('zone'),
+        includeUncertainZone: yes('zone-include-uncertain'),
         status: text('status'),
         viewed: yes('viewed'),
         viewings: yes('viewings'),

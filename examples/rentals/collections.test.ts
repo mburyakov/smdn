@@ -6,6 +6,32 @@ import {join} from 'node:path';
 import {buildCollections} from './collections.js';
 import {parseDocument} from './documents.js';
 
+test('a zone can include uncertain candidates without treating them as confirmed', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-zone-candidates-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources', 'agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  await writeFile(join(root, 'zones.geojson'), JSON.stringify({type: 'FeatureCollection', features: [{type: 'Feature', properties: {id: 'coast', name: 'Coast'}, geometry: {type: 'Polygon', coordinates: [[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]}));
+  for (const [id, lon, certainty] of [['confirmed', 0.5, 'confirmed'], ['candidate', 0.5, 'unverified'], ['outside', 3, 'confirmed']] as const) {
+   await mkdir(join(root, 'listings', id), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[active](smdn: "status") [${certainty}](smdn: "location-status") [Agent](../../sources/agent/index.md "smdn:source")\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[Point](geo:0.5,${lon} "smdn:location")\n\n### Comments\n`);
+  }
+  const file = 'collections/coast.md';
+  const definition = '# Coast\n\n[coast](smdn: "query-zone")\n\n## Results\n\n[smdn-collections]: smdn:generated\n';
+  await writeFile(join(root, file), definition);
+  await buildCollections(root);
+  assert.deepEqual(parseDocument(await readFile(join(root, file), 'utf8'), file).cards.map(c => c.targetIdentity), ['confirmed']);
+  await writeFile(join(root, file), definition.replace('## Results', '[да](smdn: "query-zone-include-uncertain")\n\n## Results'));
+  await buildCollections(root);
+  const text = await readFile(join(root, file), 'utf8');
+  assert.deepEqual(parseDocument(text, file).cards.map(c => c.targetIdentity), ['confirmed', 'candidate']);
+  assert.match(text, /### Местоположение требует проверки\n\n- \[candidate\]/);
+  const repeated = await buildCollections(root);
+  assert.equal(repeated.written.length, 0);
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
 test('maintenance builds persistent selections, preserves original notes and changes membership only when run',async()=>{
  const root=await mkdtemp(join(tmpdir(),'rental-collections-'));
  try{
