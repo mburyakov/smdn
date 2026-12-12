@@ -55,7 +55,9 @@ location — пин источника, object-location — уточнённая
 [smdn-collections]: smdn:generated
 ```
 
-Поддерживаются query-active, query-source (ссылка на карточку источника), query-zone (ID полигона), query-status, query-viewed, query-viewings, query-unknown-location, query-criteria, query-automatic-rejected, query-region, query-bedrooms, query-sort и query-available-within-months. Условия сочетаются. Неизвестная актуальность сохраняется в архиве и не приравнивается к подтверждённой активности.
+Поддерживаются query-active, query-source (ссылка на карточку источника), query-zone (ID полигона), query-status, query-viewed, query-viewings, query-unknown-location, query-criteria, query-automatic-rejected, query-region, query-region-zones, query-bedrooms, query-sort и query-available-within-months. Условия сочетаются. Неизвестная актуальность сохраняется в архиве и не приравнивается к подтверждённой активности.
+
+query-region выбирает регион по area-pattern из rules.md, включая квартиры с неполным адресом, попадающие в зоны. В каталоге с несколькими городами query-region-zones ограничивает этот географический запасной вариант: например, `[zone1, zone2, zone3](smdn: "query-region-zones")` сохраняет зону другого города в отдельной подборке. Без списка сохраняется прежняя проверка по всем зонам.
 
 rules.md содержит читаемые критерии с аннотациями maximum-price (цена с валютой и периодом), exclude-floor, area-pattern и time-zone. Генератор не конвертирует валюты и периоды автоматически. Подборки можно перестроить без посещения сайтов:
 

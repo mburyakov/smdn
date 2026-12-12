@@ -70,7 +70,8 @@ export async function buildCollections(folder: string, options: CollectionOption
             const publications = unit.all_listing_ids.map(id => byId.get(id)!).filter(r => (!q.active || value(r, 'status', 'unknown') !== 'closed') && (!q.source || r.relations.some(rel => rel.type === 'source' && rel.file === q.source)));
             if (!publications.length) return false;
             if (through && !publications.some(r => value(r, 'available-from') && value(r, 'available-from') <= through)) return false;
-            if (q.region && criteria.areaPattern && !publications.some(r => new RegExp(criteria.areaPattern!, 'i').test(value(r, 'address') + ' ' + value(r, 'title') + ' ' + r.links.filter(l => l.property === 'url').map(l => l.url).join(' '))) && !unit.possible_zone_ids?.length) return false;
+            const inRegionZone = unit.possible_zone_ids?.some(id => !q.regionZones.length || q.regionZones.includes(id));
+            if (q.region && criteria.areaPattern && !publications.some(r => new RegExp(criteria.areaPattern!, 'i').test(value(r, 'address') + ' ' + value(r, 'title') + ' ' + r.links.filter(l => l.property === 'url').map(l => l.url).join(' '))) && !inRegionZone) return false;
             const bedrooms = options.bedrooms || q.bedrooms;
             if (bedrooms && !unit.listings.some(l => bedrooms === '3+' ? Number(l.bedrooms) >= 3 : String(l.bedrooms) === bedrooms)) return false;
             return true;

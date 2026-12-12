@@ -33,6 +33,7 @@ export function readQuery(source: string, file: string) {
         unknown: yes('unknown-location'),
         criteria: yes('criteria'),
         region: yes('region'),
+        regionZones: text('region-zones').split(/[\s,]+/).filter(Boolean),
         sort: text('sort'),
         months: text('available-within-months') ? Number(text('available-within-months')) : undefined
     };

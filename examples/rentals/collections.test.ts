@@ -90,3 +90,28 @@ test('maintenance settings support another country, named sections, currency and
   const path='collections/tokyo.md';assert.deepEqual(parseDocument(await readFile(join(root,path),'utf8'),path).cards.map(c=>c.targetIdentity),['1']);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('a region selection keeps its geographic fallback within the configured city zones', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-city-zones-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources', 'agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  await writeFile(join(root, 'rules.md'), '[paphos](smdn: "area-pattern")\n');
+  const zone = (id: string, x: number) => ({type: 'Feature', properties: {id, name: id}, geometry: {type: 'Polygon', coordinates: [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 1], [x, 0]]]}});
+  await writeFile(join(root, 'zones.geojson'), JSON.stringify({type: 'FeatureCollection', features: [zone('paphos', 0), zone('limassol', 2)]}));
+  for (const [id, address, lon] of [['known', 'Paphos', 4], ['local', 'Street only', 0.5], ['other-city', 'Limassol', 2.5]] as const) {
+   await mkdir(join(root, 'listings', id), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[active](smdn: "status") [Agent](../../sources/agent/index.md "smdn:source")\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[${address}](smdn: "address") [geo:0.5,${lon}](geo:0.5,${lon} "smdn:location")\n\n### Comments\n`);
+  }
+  const file = 'collections/city.md';
+  const definition = '# City\n\n[да](smdn: "query-region") [paphos, district-two](smdn: "query-region-zones")\n\n## Results\n\n[smdn-collections]: smdn:generated\n';
+  await writeFile(join(root, file), definition);
+  await buildCollections(root);
+  const ids = () => readFile(join(root, file), 'utf8').then(text => parseDocument(text, file).cards.map(c => c.targetIdentity));
+  assert.deepEqual(new Set(await ids()), new Set(['known', 'local']));
+  await writeFile(join(root, file), definition.replace('[paphos, district-two](smdn: "query-region-zones")', ''));
+  await buildCollections(root);
+  assert.deepEqual(new Set(await ids()), new Set(['known', 'local', 'other-city']));
+ } finally {await rm(root, {recursive: true, force: true});}
+});
