@@ -1,6 +1,6 @@
 import {escapeHTML as e,renderMarkdown} from './markdown.js';
 import {importantNotes} from '../profile.ts';
-import {mapColor} from '../map-style.ts';
+import {mapColor,mapColorText} from '../map-style.ts';
 import {objectStatusColor} from '../statuses.ts';
 const statusLabels={awaiting_reply:'Ждём ответа',needs_reply:'Нужно ответить',viewed:'Был просмотр',viewing_scheduled:'Назначен просмотр',rented:'Неактуально',not_interested:'Неинтересно',short_term:'Краткосрочное'};
 const safeURL=url=>{try{const u=new URL(url,location.origin);return ['http:','https:'].includes(u.protocol)?u.href:'#';}catch{return '#';}};
@@ -27,12 +27,12 @@ export function mapPriceList(units){
 }
 const mapURL=coords=>`https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
 const coordsText=coords=>`${Number(coords.latitude).toFixed(6)}, ${Number(coords.longitude).toFixed(6)}`;
-const highlight=(text,color,classes='')=>`<span class="${classes}${color?' status-highlight':''}"${color?` style="--status-color:${e(color)}"`:''}>${e(text)}</span>`;
+const highlight=(text,color,classes='')=>`<span class="${classes}${color?' status-highlight':''}"${color?` style="--status-color:${e(color)};--status-ink:${mapColorText(color)}"`:''}>${e(text)}</span>`;
 export function highlightStatuses(root){
  for(const element of root.querySelectorAll('[data-property="object-status"]')){
   const color=objectStatusColor(element.textContent);
   element.classList.toggle('status-highlight',!!color);
-  if(color)element.style.setProperty('--status-color',color);else element.style.removeProperty('--status-color');
+  if(color){element.style.setProperty('--status-color',color);element.style.setProperty('--status-ink',mapColorText(color));}else{element.style.removeProperty('--status-color');element.style.removeProperty('--status-ink');}
  }
 }
 export function publicationMeta(unit,preferredId=unit.primary_listing_id,{compact=false}={}){

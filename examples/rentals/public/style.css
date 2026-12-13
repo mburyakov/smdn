@@ -120,7 +120,7 @@ body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.topbar{po
 }
 
 /* Shared status colors in authored documents, inspector and map previews. */
-.status-highlight,.card-summary-state.status-highlight{display:inline-block;padding:2px 7px;border:1px solid color-mix(in srgb,var(--status-color) 38%,transparent);border-radius:5px;background:color-mix(in srgb,var(--status-color) 14%,white);color:color-mix(in srgb,var(--status-color) 78%,black);font-weight:600;line-height:1.45;box-decoration-break:clone}
+.status-highlight,.rental-markdown .status-highlight,.card-summary-state.status-highlight{display:inline-block;padding:2px 7px;border:1px solid var(--status-color);border-radius:5px;background:var(--status-color);color:var(--status-ink,#000000);font-weight:600;line-height:1.45;box-decoration-break:clone}
 
 /* Conversations use the full document area and a compact embedded view in apartment cards. */
 body[data-document-kind=messages]>main.document-workspace{grid-template-columns:minmax(0,1fr)}

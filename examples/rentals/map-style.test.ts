@@ -71,6 +71,8 @@ test('a single apartment keeps its source symbol and status; marker text and col
     assert.match(single, /<circle[^>]+fill="#db2777"/);
     assert.match(single, />MD<\/text>/);
     assert.doesNotMatch(single, /data-marker-sector=/);
+    assert.match(markerIcon([{...unit, map_color: '#ffe600'}]), /<text[^>]+fill="#000000"/);
+    assert.match(markerIcon([{...unit, map_color: '#000'}]), /<text[^>]+fill="#ffffff"/);
     assert.match(markerIcon([{...unit, status: null}]), /fill="white" stroke="#db2777"/);
     const unsafe = markerIcon([{...unit, source_label: '\"><script>alert(1)</script>', map_color: 'red" onload="alert(1)'}]);
     assert.doesNotMatch(unsafe, /<script>|onload=/);

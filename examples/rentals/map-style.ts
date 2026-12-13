@@ -2,6 +2,19 @@
 export function mapColor(value: unknown): string | undefined {
     return typeof value === 'string' && /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]{1,30})$/i.test(value) ? value : undefined;
 }
+/** Choose black or white text for hexadecimal fills, compositing alpha on white. */
+export function mapColorText(value: unknown): string {
+    const match = typeof value === 'string' && /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(value);
+    if (!match) return '#ffffff';
+    const hex = match[1]!.length <= 4 ? [...match[1]!].map(c => c + c).join('') : match[1]!;
+    const alpha = hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1;
+    const channels = [0, 2, 4].map(i => {
+        const channel = parseInt(hex.slice(i, i + 2), 16) / 255 * alpha + 1 - alpha;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+    return luminance > 0.179 ? '#000000' : '#ffffff';
+}
 const number = (value: unknown, min: number, max: number) => value !== '' && value !== undefined && Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max ? Number(value) : undefined;
 export function featureStyle(properties: Record<string, unknown> | null = {}) {
     properties ??= {};
@@ -49,5 +62,5 @@ export function markerIcon(units: readonly MarkerAppearance[]): string {
         ? '<circle cx="16" cy="16" r="14.5" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="3 2"/>'
         : `<circle cx="16" cy="16" r="13" fill="none" stroke="${units.some(markerUndecided) ? '#64748b' : 'white'}" stroke-width="1"/>` : '';
     const badge = grouped ? '<circle cx="16" cy="16" r="6.5" fill="white"/>' : '';
-    return `<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${attribute(label)}">${body}${outline}${badge}<text x="16" y="20" text-anchor="middle" fill="${grouped ? '#172f27' : empty ? mapColor(unit.map_color) ?? '#64748b' : 'white'}" font-size="${grouped ? 10 : 11}" font-weight="bold">${grouped ? units.length : attribute(source)}</text>${uncertainty ? `<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>` : ''}</svg>`;
+    return `<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${attribute(label)}">${body}${outline}${badge}<text x="16" y="20" text-anchor="middle" fill="${grouped ? '#172f27' : empty ? mapColor(unit.map_color) ?? '#64748b' : mapColorText(mapColor(unit.map_color) ?? '#64748b')}" font-size="${grouped ? 10 : 11}" font-weight="bold">${grouped ? units.length : attribute(source)}</text>${uncertainty ? `<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>` : ''}</svg>`;
 }

@@ -12,14 +12,14 @@ export const objectLabels: Record<string, string> = {
 
 export const objectColors: Record<string, string> = {
     none: '#64748b',
-    awaiting_reply: '#2563eb',
-    needs_reply: '#d97706',
-    viewing_scheduled: '#9333ea',
-    viewed: '#168366',
-    viewed_in_progress: '#0891b2',
-    manual_rejected: '#78716c',
-    short_term: '#db2777',
-    unavailable: '#475569'
+    awaiting_reply: '#ffe600',
+    needs_reply: '#ff2020',
+    viewing_scheduled: '#00df40',
+    viewed: '#2444b8',
+    viewed_in_progress: '#00a2ff',
+    manual_rejected: '#000000',
+    short_term: '#e600c8',
+    unavailable: '#94a3b8'
 };
 
 /** Accept both saved codes and authored labels, including historical annotations. */
