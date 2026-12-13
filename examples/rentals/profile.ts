@@ -200,6 +200,15 @@ export interface AnnotatedProperty {
     note?: string;
 }
 
+export interface ImportantNote {text: string; markdown?: boolean}
+/** Authored comments and decision explanations precede specifications and conversations. */
+export function importantNotes(rows: readonly AnnotatedProperty[]): ImportantNote[] {
+    const notes: ImportantNote[] = [];
+    for (const row of rows) if (['user-comment', 'comment', 'summary', 'status-summary', 'status-reason'].includes(row.name) && row.value.trim()) notes.push({text: row.value});
+    for (const row of rows) if (row.name === 'object-status' && row.scope === 'summary' && row.note?.trim()) notes.push({text: row.note, markdown: true});
+    return [...new Map(notes.map(note => [note.text.trim(), note])).values()];
+}
+
 /** The inspector exposes every annotation, including free properties in notes. */
 export function cardProperties(rental: Pick<Rental, 'source' | 'file'>): AnnotatedProperty[] {
     const markdown = parseMarkdown(rental.source, {positions: true});

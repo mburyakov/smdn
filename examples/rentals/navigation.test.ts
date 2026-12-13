@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {documentUrl} from './navigation.js';
+import {documentUrl, documentTarget, documentView, readMapView, mapViewHash} from './navigation.js';
+
+test('only collections default to maps; a saved map URL restores the camera and selected apartment', () => {
+    assert.equal(documentView('index.md'), 'render');
+    assert.equal(documentView('listings/123/index.md'), 'render');
+    assert.equal(documentView('collections/coast.md'), 'map');
+    assert.equal(documentView('communications/example/messages.md'), 'render');
+    const saved = {latitude: 34.695457, longitude: 33.087123, zoom: 17, card: 'дом & сад'};
+    assert.deepEqual(readMapView(mapViewHash(saved)), saved);
+    assert.equal(documentView('index.md', mapViewHash(saved)), 'map');
+    assert.equal(documentView('collections/coast.md', '#view=render'), 'render');
+    assert.equal(documentView('listings/123/index.md', '#view=markdown'), 'markdown');
+    for (const hash of ['#123', '#map=,,', '#map=91,33,12', '#map=34,181,12', '#map=34,33,NaN', '#map=34,33,99']) assert.equal(readMapView(hash), undefined);
+});
+
+test('all chat links open in a new tab even when rendered as ordinary Markdown or a property', () => {
+    for (const target of ['', '_self', '_blank']) assert.equal(documentTarget('communications/whatsapp-example/messages.md', target), '_blank');
+    assert.equal(documentTarget('listings/123/index.md'), '_self');
+    assert.equal(documentTarget('listings/123/index.md', '_blank'), '_blank');
+});
 
 test('document links preserve the app path for normal navigation and opening another tab', () => {
     for (const path of ['/', '/rentals/', '/examples/rentals/index.html']) {

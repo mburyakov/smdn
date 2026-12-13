@@ -1,6 +1,6 @@
 import type {Rental} from './legacy-model.js';
 import * as legacy from './legacy-model.js';
-import {cardFile, isGroundFloor, objectLabels, parseCard, point, price} from './profile.js';
+import {cardFile, isGroundFloor, objectLabels, parseCard, point, price, type ImportantNote} from './profile.js';
 import {type Point, type Zones, zonesFor} from './geography.js';
 import {distanceMeters} from './geo.mjs';
 import {objectColors} from './statuses.js';
@@ -27,6 +27,7 @@ type OldCatalogue = ReturnType<typeof legacy.buildCatalogue>;
 export type Unit = OldCatalogue['units'][number] & {
     format?: 'markdown';
     message_files?: ConversationSummary[];
+    important_notes?: ImportantNote[];
     body_html?: string;
     history_file?: string;
     source_key?: string;

@@ -4,7 +4,7 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildCatalogue, parseRental, value} from './model.js';
-import {price, cardProperties} from './profile.js';
+import {price, cardProperties, importantNotes} from './profile.js';
 import {buildArchive} from './pack.js';
 import {decodeArchive} from './archive-format.js';
 import {RentalWorkspace} from './workspace.js';
@@ -13,6 +13,13 @@ import {type FileEntry, type FileStore, StorageError} from '../cards/storage.js'
 const sourceCard = parseRental('# Example\n\n[Сайт](https://example.org)\n', 'sources/example/index.md', {render: false});
 const text = (summary = '', body = '', comments = '') => `# Квартира\n\n[Example](../../sources/example/index.md "smdn:source"). [active](smdn: "status").\n\n${summary}\n\n### [Объявление](https://example.org/1 "smdn:url")\n\n[EUR 1800 per month](smdn: "price"). [2](smdn: "bedrooms").\n\n${body}\n\n### Comments\n\n${comments}\n`;
 const card = (id: string, summary = '', body = '', comments = '') => parseRental(text(summary, body, comments), `listings/${id}/index.md`, {render: false});
+test('user comments precede the decision summary and remain available outside the property table', () => {
+    const rental = card('one', '[viewed](smdn: "object-status") — **В квартире удушающий запах, как в Danaos2.**', '', '[Плесень в шкафах](smdn: "user-comment").');
+    assert.deepEqual(importantNotes(cardProperties(rental)), [
+        {text: 'Плесень в шкафах'},
+        {text: '**В квартире удушающий запах, как в Danaos2.**', markdown: true},
+    ]);
+});
 test('current summary, source content and comments have independent scopes; identity follows layout', () => {
     const r = card('one', '[awaiting_reply](smdn: "object-status")', 'Адрес: [Пафос](smdn: "address"). ![Фото](images/a.webp)', 'В старом сообщении цена [EUR 900](smdn: "price"). [closed](smdn: "status").');
     assert.equal(r.id, 'one');

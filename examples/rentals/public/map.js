@@ -6,6 +6,8 @@ import {markerStyle, featureStyle, mapColor} from '../map-style.ts';
 import {selectMapZones} from '../map-zones.ts';
 
 let map,markers,boundaries,selectedMarker,selectedUnitId,previewMarker,lastContext,generation=0;
+export function mapView(){if(map){const center=map.getCenter();return {latitude:center.lat,longitude:center.lng,zoom:map.getZoom()};}}
+export function stopMap(){map?.stop();}
 export function clearMapSelection(){previewMarker?.closeTooltip();selectedMarker?.getElement?.()?.classList.remove('is-selected');selectedMarker=undefined;selectedUnitId=undefined;}
 const undecided=unit=>unit.format==='markdown'&&(!unit.status||unit.status.value==='none');
 function bindPreview(marker,units,select){
@@ -63,15 +65,17 @@ function layoutPrices(){
         if(!overlaps)occupied.push(box);
     }
 }
-export async function showMap(data,onSelect) {
+export async function showMap(data,onSelect,viewState) {
     const context=JSON.stringify([data.context,data.mapZones]),current=++generation,fit=!map||lastContext!==context;
+    let restoreSelection;
     if(!map) {
         map=L.map('zones-map');map.fitWorld();
         map.createPane('rental-points').style.zIndex='450';
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
         markers=L.layerGroup().addTo(map);
         map.on('zoomend moveend resize',()=>requestAnimationFrame(layoutPrices));
-        new ResizeObserver(()=>map.invalidateSize()).observe(document.querySelector('#zones-map'));
+        map.on('moveend zoomend',()=>window.dispatchEvent(new Event('rentals-map-view')));
+        new ResizeObserver(()=>{if(map.getContainer().offsetWidth&&map.getContainer().offsetHeight)map.invalidateSize({pan:false});}).observe(document.querySelector('#zones-map'));
     }
     markers.clearLayers();
     if(boundaries){map.removeLayer(boundaries);boundaries=null;}
@@ -99,6 +103,8 @@ export async function showMap(data,onSelect) {
         else marker.bindTooltip(e(`${unit.source_label||''} · ${unit.status_text||'Без решения'} · ${unit.map_note||''}${units.length>1?' · Квартир: '+units.length:''}`));
         if(unit.format!=='markdown'&&prices)marker.bindTooltip(e(prices),{permanent:true,direction:'right',offset:[12,0],className:'map-price'});
         marker.on('click',()=>select(units[0])).addTo(markers);
+        const restored=units.find(unit=>unit.id===(viewState?.card||data.selectedUnitId)||unit.all_listing_ids.includes(viewState?.card||data.selectedUnitId));
+        if(restored)restoreSelection=()=>select(restored);
         if(units.some(unit=>unit.id===selectedUnitId)){selectedMarker=marker;marker.getElement?.()?.classList.add('is-selected');}
     }
     document.querySelector('#zones-status').textContent=`На карте: ${groups.length} из ${data.units.length}. Без геометки: ${data.units.length-withPoint.length}. Скрыто по данным: ${withPoint.length-groups.length}.`;
@@ -121,7 +127,11 @@ export async function showMap(data,onSelect) {
     if(current!==generation)return;
     const legendGroup=(label,items,className)=>items.size?`<div class="legend-group ${className}" role="group" aria-label="${e(label)}"><strong>${e(label)}:</strong>${[...items.values()].join('')}</div>`:'';
     document.querySelector('#map-legend').innerHTML=legendGroup('Статус квартиры',statuses,'legend-statuses')+legendGroup('Границы зон',zoneLegend,'legend-boundaries')+(groups.some(u=>u.format==='markdown')?'<div>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</div>':'');
-    if(fit&&bounds.isValid()){map.fitBounds(bounds,{padding:[35,35]});lastContext=context;}
+    map.stop();map.invalidateSize({pan:false});
+    if(viewState)map.setView([viewState.latitude,viewState.longitude],viewState.zoom,{animate:false});
+    else if(fit&&bounds.isValid())map.fitBounds(bounds,{padding:[35,35],animate:false});
+    lastContext=context;
+    restoreSelection?.();
     if(!groups.length)document.querySelector('#zones-status').textContent='В этом документе нет квартир с геометками. Выберите подборку в списке файлов.';
-    requestAnimationFrame(()=>{map.invalidateSize();layoutPrices();});
+    requestAnimationFrame(()=>{map.invalidateSize({pan:false});layoutPrices();});
 }

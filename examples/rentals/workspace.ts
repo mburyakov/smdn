@@ -3,7 +3,7 @@ import {validatePath} from '../cards/paths.js';
 import {cardUrl, pathUrl} from '../cards/address.js';
 import {parseRental, buildCatalogue, type Rental, isRentalFile} from './model.js';
 import {parseDocument, type DocumentCard, type RentalDocument} from './documents.js';
-import {cardProperties} from './profile.js';
+import {cardProperties, importantNotes} from './profile.js';
 import {readCriteria} from './queries.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
 import {correspondenceReferences, conversationSummary, isMessagesFile, type ConversationSummary} from './conversations.js';
@@ -164,7 +164,7 @@ export class RentalWorkspace {
                         if (conversation) messageFiles.push(conversationSummary(conversation, ref.file));
                         else warnings.push(`${primary.file}: переписка ${ref.file} не найдена или некорректна`);
                     }
-                    presentations.set(unit.id,{...unit,body_html:renderRental(primary),message_files:messageFiles});
+                    presentations.set(unit.id,{...unit,body_html:renderRental(primary),message_files:messageFiles,important_notes:importantNotes(cardProperties(primary))});
                 }
                 return presentations.get(unit.id)!;
             };

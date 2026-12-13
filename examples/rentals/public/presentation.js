@@ -1,4 +1,5 @@
-import {escapeHTML as e} from './markdown.js';
+import {escapeHTML as e,renderMarkdown} from './markdown.js';
+import {importantNotes} from '../profile.ts';
 import {mapColor} from '../map-style.ts';
 import {objectStatusColor} from '../statuses.ts';
 const statusLabels={awaiting_reply:'Ждём ответа',needs_reply:'Нужно ответить',viewed:'Был просмотр',viewing_scheduled:'Назначен просмотр',rented:'Неактуально',not_interested:'Неинтересно',short_term:'Краткосрочное'};
@@ -8,6 +9,15 @@ const beds=n=>/^(?:0|studio|студия)$/i.test(String(n))?'Студия':`${n
 const values=(unit,key)=>[...new Set(unit.listings.map(l=>l[key]).filter(x=>x!=null))];
 export const priceText=unit=>{const currencies=values(unit,'currency'),prefix=unit.listings.some(l=>l.pricing?.kind==='from')?'от ':'';if(currencies.length>1)return prefix+[...new Set(unit.listings.filter(l=>l.price!=null).map(l=>money(l.price,l.currency)))].join(' / ');const prices=values(unit,'price').sort((a,b)=>a-b),currency=currencies[0];return prefix+(prices.length>1?`${money(prices[0],currency)} – ${money(prices.at(-1),currency)}`:money(prices[0],currency));};
 const bedText=unit=>values(unit,'bedrooms').map(beds).join(' / ')||'Квартира';
+export function cardNotes(notes=[]){
+ const unique=[...new Map(notes.filter(note=>note.text?.trim()).map(note=>[note.text.trim(),note])).values()];
+ return unique.length?`<aside class="card-notes" aria-label="Важные комментарии"><h4>Важно</h4>${unique.map(note=>note.markdown?renderMarkdown(note.text):`<p>${e(note.text)}</p>`).join('')}</aside>`:'';
+}
+export function mapCardOption(unit,id){
+ const primary=(unit.publications||unit.listings).find(p=>p.id===unit.primary_listing_id);
+ const price=primary?.price!=null?priceText({listings:[primary]}):priceText(unit);
+ return `<button type="button" class="map-card-option" data-map-card="${e(id)}" aria-pressed="false" title="${e(unit.title)}"><strong>${e(price||'Цена не указана')}</strong><span>${e(primary?.seller||'Контакт не указан')}</span></button>`;
+}
 const mapURL=coords=>`https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
 const coordsText=coords=>`${Number(coords.latitude).toFixed(6)}, ${Number(coords.longitude).toFixed(6)}`;
 const highlight=(text,color,classes='')=>`<span class="${classes}${color?' status-highlight':''}"${color?` style="--status-color:${e(color)}"`:''}>${e(text)}</span>`;
@@ -45,7 +55,7 @@ function cardSummary(unit,preferredId=unit.primary_listing_id,price=priceText(un
  </header>`;
 }
 export function mapPreview(unit){
- return `<article class="map-preview">${cardSummary(unit)}<button type="button" class="map-preview-open" data-map-open="${e(unit.id)}">Открыть карточку →</button></article>`;
+ return `<article class="map-preview">${cardNotes(unit.important_notes)}${cardSummary(unit)}<button type="button" class="map-preview-open" data-map-open="${e(unit.id)}">Открыть карточку →</button></article>`;
 }
 function complexHeading(unit){const info=unit.complex_info,lead=unit.listings.find(l=>l.id===unit.primary_listing_id)||unit.listings[0],c=unit.coordinates;return `<header class="location"><div><p class="eyebrow">ЛОКАЦИЯ / КОМПЛЕКС</p><h2>${e(unit.title)}</h2>${info?`<p>${e(info.description)}</p><small>${e(info.construction)}</small>`:''}${lead.location&&lead.location!==unit.complex?`<p>${e(lead.location)}</p>`:''}${c?`<small>${e(coordsText(c))}</small>`:''}</div>${c?`<div class="location-map">${unit.map_image?`<a href="${e(unit.map_image)}" target="_blank" title="Открыть карту крупно"><img data-resource="${e(unit.map_image)}" loading="lazy" alt="Карта: ${e(unit.complex)}"></a>`:''}<a href="${e(mapURL(c))}" target="_blank" rel="noreferrer">Открыть на карте ↗</a></div>`:''}</header>`;}
 function photos(unit){const all=unit.photos;if(!all.length)return '<div class="no-photo">Фотографий в архиве нет</div>';return `<button class="hero-photo" data-gallery="${e(unit.id)}" data-index="0" aria-label="Открыть все ${all.length} фото"><img data-resource="${e(all[0].url)}" loading="lazy" alt="${e(unit.title)} — фото 1"><span class="photo-count">${all.length} фото · Смотреть</span></button><div class="thumbnails">${all.slice(1,5).map((p,i)=>`<button data-gallery="${e(unit.id)}" data-index="${i+1}" aria-label="Фото ${i+2} из ${all.length}"><img data-resource="${e(p.url)}" loading="lazy" alt="${e(unit.title)} — фото ${i+2}">${i===3&&all.length>5?`<span class="more">+${all.length-5}</span>`:''}</button>`).join('')}</div>`;}
@@ -74,10 +84,10 @@ function conversationFiles(unit){
  const files=unit.message_files||[];
  return files.length?`<section class="conversation-files"><h4>Переписки</h4>${files.map(chat=>`<section class="linked-conversation" data-conversation-file="${e(chat.file)}" aria-label="${e(chat.label)}"><div class="conversation-content" aria-busy="true"><p class="conversation-loading">Загрузка переписки…</p></div><p class="conversation-open"><a href="/${chat.file.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener noreferrer">Открыть отдельно ↗</a></p></section>`).join('')}</section>`:'';
 }
-export function card(unit,properties=[],selectedId=unit.primary_listing_id){if(unit.format==='markdown'){
+export function card(unit,properties=[],selectedId=unit.primary_listing_id,{showNotes=true}={}){if(unit.format==='markdown'){
  const selected=(unit.publications||unit.listings).find(p=>p.id===selectedId);
  const shownPrice=selected&&selected.price!=null?priceText({listings:[selected]}):priceText(unit);
- return `<article class="apartment property-card" id="apartment-${e(unit.id)}">${cardSummary(unit,selectedId,shownPrice)}${conversationFiles(unit)}${propertyList(properties)}</article>`;
+ return `<article class="apartment property-card" id="apartment-${e(unit.id)}">${showNotes?cardNotes([...(unit.important_notes||[]),...importantNotes(properties)]):''}${cardSummary(unit,selectedId,shownPrice)}${conversationFiles(unit)}${propertyList(properties)}</article>`;
  }const lead=unit.listings.find(l=>l.id===unit.primary_listing_id)||unit.listings[0],summary=lead.summary||lead.notes[0]||lead.description;
  return `<article class="apartment ${unit.antitags.length?'flagged':''}" id="apartment-${e(unit.id)}"><header class="apartment-heading"><div>${publicationMeta(unit)}<h3>${e(bedText(unit))}${!unit.complex?` · ${e(unit.title)}`:''}</h3></div><div class="price">${e(priceText(unit))}<small>в месяц</small></div></header><div class="apartment-body"><div>${photos(unit)}</div><div>${unit.source_inactive?'<div class="status"><strong>Неактуально</strong>Объявление снято или недоступно</div>':''}${unit.status&&!unit.source_inactive?`<div class="status ${e(unit.status.value)}"><strong>${e(statusLabels[unit.status.value]||unit.status.value)}</strong>${e(unit.status.summary||unit.status.reason||'')}</div>`:''}${chatLinksHTML(unit)}${negotiationHTML(unit.viewing_negotiation)}${unit.comments.length?`<div class="comments"><strong>Ваши комментарии</strong>${unit.comments.map(c=>`<p>${e(c)}</p>`).join('')}</div>`:''}${unit.antitags.length?`<div class="antitags">${unit.antitags.map(t=>`<span class="antitag">Антиметка: ${e(t)}</span>`).join('')}</div>`:''}<div class="features">${featureList(lead)}</div><p class="summary">${e(summary)}</p>${!unit.complex&&unit.coordinates?`<a href="${e(mapURL(unit.coordinates))}" target="_blank" rel="noreferrer">Расположение на карте ↗</a>`:''}</div></div>${publicationsHTML(unit)}${communicationHTML(unit)}<details data-detail="${e(unit.id)}"><summary>Описание, условия и результаты исследования</summary><div class="detail-content">${unit.listings.map(l=>`<h4>${e(l.source)} ${e(l.display_id||l.id.replace('facebook-',''))}</h4>${l.location?`<p>${e(l.location)}</p>`:''}<p>${e(l.description)}</p>${l.notes.length?`<ul>${l.notes.map(n=>`<li>${e(n)}</li>`).join('')}</ul>`:''}${l.photo_note?`<p>${e(l.photo_note)}</p>`:''}<dl>${Object.entries(l.features).map(([k,v])=>`<dt>${e(k)}</dt><dd>${e(v)}</dd>`).join('')}</dl>`).join('')}${unit.all_listing_ids.some(id=>!unit.listings.some(l=>l.id===id))?`<p>Другие публикации этой квартиры в архиве: ${unit.all_listing_ids.filter(id=>!unit.listings.some(l=>l.id===id)).map(id=>`<a href="/listings/${e(id)}.md" target="_blank">${e(id)}</a>`).join(', ')}.</p>`:''}</div></details></article>`;
 }

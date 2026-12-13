@@ -10,7 +10,7 @@ import {parseDocument} from './documents.js';
 import {cardProperties} from './profile.js';
 import {ArchiveFileStore} from './archive-store.js';
 import type {ProgressReporter} from './progress.js';
-import {documentUrl} from './navigation.js';
+import {documentUrl, documentTarget} from './navigation.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(id)!;
 let store: FileStore, initialStore: FileStore, workspace: RentalWorkspace, resources: Resources;
@@ -201,6 +201,8 @@ export function hydrate(container: ParentNode, eager = false) {
             // A real app URL also works with middle-click and the context menu,
             // which do not run the regular client-side navigation handler.
             link.href = documentUrl(path, location.href, target.hash);
+            link.target = documentTarget(path, link.target);
+            if (link.target === '_blank') link.rel = 'noopener noreferrer';
             link.onclick = event => {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 if (link.target && link.target !== '_self') {
