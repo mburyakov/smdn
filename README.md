@@ -21,8 +21,11 @@ SMdN — набор соглашений для записи структури�
 | [SMdN-SEG](docs/patterns/smdn-seg.md) | Разделение Markdown на самостоятельные фрагменты |
 | [SMdN-CAT](docs/patterns/smdn-cat.md) | Деревья объектов, свойства и проекции каталогов |
 | [SMdN-REF](docs/patterns/smdn-ref.md) | Ссылки на объекты каталогов |
+| [SMdN-MESSAGES](docs/patterns/smdn-messages.md) | Проект формата переписки с маркерами собеседников и открытыми метаданными |
 
 ANN и SEG используются независимо. CAT строится на ANN, REF расширяет CAT. Основа разбора — [CommonMark 0.31.2](https://spec.commonmark.org/0.31.2/), кодировка — UTF-8. Профили могут предоставлять сокращения через предопределённые reference-ссылки CommonMark.
+
+MESSAGES описывает обмен переписками на основе ANN/CAT: собеседники объявляются один раз, сообщения используют их маркеры. Общий словарь дополняют профили WA, TG и SMS. [Пример переписки](docs/examples/messages.md) · [Редакции и перевод одного сообщения](docs/examples/messages-streams.md).
 
 ## Предметные области
 
