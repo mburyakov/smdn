@@ -45,6 +45,14 @@ test('server serves a static browser bundle, generic listings and raw bytes with
         const head = await fetch(f.app.url + '/files/' + encodeURIComponent(file), {method: 'HEAD'});
         assert.equal(head.headers.get('etag'), raw.version);
         assert.equal((await head.arrayBuffer()).byteLength, 0);
+        assert.match(page.headers.get('content-security-policy')!, /media-src 'self' blob:/);
+        await mkdir(join(f.directory, 'media'));
+        for (const [name, type] of [['voice.ogg', 'audio/ogg'], ['clip.mp4', 'video/mp4']]) {
+            await writeFile(join(f.directory, 'media', name!), 'media bytes');
+            const media = await f.store.read('media/' + name!, {within: 'media'});
+            assert.equal(media.blob.type, type);
+            assert.equal(await media.blob.text(), 'media bytes');
+        }
     } finally { await f.close(); }
 });
 

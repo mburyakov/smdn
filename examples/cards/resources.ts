@@ -7,12 +7,14 @@ export class Resources {
 
     constructor(private store: FileStore) {}
 
-    url(path: string, within?: string): Promise<string> {
-        const key = JSON.stringify([path, within]);
+    url(path: string, within?: string, kind: 'image' | 'audio' | 'video' = 'image'): Promise<string> {
+        const key = JSON.stringify([path, within, kind]);
         let pending = this.urls.get(key);
         if (!pending) {
             pending = this.store.read(path, {within}).then(resource => {
-                if (within && !resource.blob.type.startsWith('image/')) throw new Error('Ожидался файл изображения');
+                if ((within || kind !== 'image') && !resource.blob.type.startsWith(kind + '/')) {
+                    throw new Error({image: 'Ожидался файл изображения', audio: 'Ожидался аудиофайл', video: 'Ожидался видеофайл'}[kind]);
+                }
                 if (this.disposed) throw new Error('Хранилище закрыто');
                 return URL.createObjectURL(resource.blob);
             }).catch(error => { this.urls.delete(key); throw error; });

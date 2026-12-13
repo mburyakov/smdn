@@ -77,3 +77,37 @@ test('apartment links expose lazy conversation summaries; opening a chat does no
     assert.equal(index.html, '');
     assert.equal(index.conversation?.messages.length, 2);
 });
+
+test('messenger view keeps translation in one bubble, groups days, and scopes replies to each embedded chat', async () => {
+    const conversation = parseMessages(await sample());
+    const p = (name: string, text: string, url?: string) => ({name, text, md: text, ...(url ? {url} : {})});
+    conversation.properties.push(p('timeZone', 'Asia/Nicosia'));
+    for (const [index, message] of conversation.messages.entries()) {
+        message.properties = message.properties.filter(p => p.name !== 'published');
+        message.properties.push(p('published', index ? '2026-12-13T23:30:00Z' : '2026-12-12T23:30:00Z'));
+    }
+    conversation.messages[1]!.properties.push(p('inReplyTo', 'example-001'), p('attachment', 'План', 'images/plan.png'), p('attachment', 'Голосовое', 'attachments/note.ogg'));
+    const source = formatMessages(conversation), html = renderMessagesFile(source, file, true);
+    assert.equal((html.match(/class="message-day"/g) || []).length, 2);
+    assert.match(html, /13 декабря 2026/);
+    assert.match(html, /14 декабря 2026/);
+    assert.match(html, />01:30<\/time>/);
+    assert.match(html, /class="message-entry is-own/);
+    assert.match(html, /<details class="message-alternative"><summary>Оригинал<\/summary>/);
+    assert.match(html, /data-media-path="communications\/whatsapp-example\/images\/plan.png"/);
+    assert.match(html, /data-play-media="communications\/whatsapp-example\/attachments\/note.ogg"/);
+    assert.doesNotMatch(html, /<(?:img|audio|video)[^>]*\ssrc=/);
+    const target = /class="message-reply" href="#([^"]+)"/.exec(html)![1]!;
+    assert.ok(html.includes(`id="${target}"`));
+    const second = renderMessagesFile(source, 'communications/another/messages.md', true);
+    assert.notEqual(/class="message-reply" href="#([^"]+)"/.exec(second)![1], target);
+    conversation.messages[0]!.streams[0]!.body = 'Уже по-русски';
+    conversation.messages[0]!.streams[1]!.body = 'Уже по-русски';
+    const native = renderMessagesFile(formatMessages(conversation), file);
+    assert.equal((native.match(/class="message-text">Уже по-русски<\/div>/g) || []).length, 1);
+    conversation.messages[0]!.properties = conversation.messages[0]!.properties.filter(p => p.name !== 'published');
+    conversation.messages[0]!.properties.push(p('published', '2026-12-12'));
+    const dateOnly = renderMessagesFile(formatMessages(conversation), file);
+    assert.match(dateOnly, /12 декабря 2026/);
+    assert.doesNotMatch(dateOnly.split('<article')[1]!.split('</article>')[0]!, /<time/);
+});

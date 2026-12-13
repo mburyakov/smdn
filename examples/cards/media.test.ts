@@ -34,6 +34,27 @@ test('private resources share in-flight reads, retry failed reads and release Bl
     await assert.rejects(fetch(first));
 });
 
+test('scoped media players accept their own MIME family without treating audio as an image', async () => {
+    const store: FileStore = {
+        async list() { throw new Error('not used'); },
+        async write() { throw new Error('not used'); },
+        async read(path, options) {
+            assert.equal(options?.within, 'chat');
+            return {blob: new Blob(['media bytes'], {type: path.endsWith('.ogg') ? 'audio/ogg' : path.endsWith('.mp4') ? 'video/mp4' : 'text/plain'}), version: 'v1'};
+        },
+    };
+    const resources = new Resources(store);
+    try {
+        await assert.rejects(resources.url('chat/note.ogg', 'chat'), /изображения/);
+        const audio = await resources.url('chat/note.ogg', 'chat', 'audio');
+        assert.equal((await fetch(audio)).headers.get('content-type'), 'audio/ogg');
+        const video = await resources.url('chat/clip.mp4', 'chat', 'video');
+        assert.equal((await fetch(video)).headers.get('content-type'), 'video/mp4');
+        await assert.rejects(resources.url('chat/note.ogg', 'chat', 'video'), /видеофайл/);
+        await assert.rejects(resources.url('chat/file.txt', 'chat', 'audio'), /аудиофайл/);
+    } finally {resources.dispose();}
+});
+
 test('photos belong to the nearest card; document thumbnails and inspector previews retain Markdown order and alt text', () => {
     const result = readDocument(`![Вне карточки](outside.jpg)
 

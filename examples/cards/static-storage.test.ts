@@ -78,4 +78,5 @@ test('Pages build selects static storage and publishes the sample without local 
     assert.equal(await readFile(new URL('./dist/workspace/cards.md', import.meta.url), 'utf8'),
         await readFile(new URL('./workspaces/notes/sample/cards.md', import.meta.url), 'utf8'));
     assert.match(await readFile(new URL('./dist/_headers', import.meta.url), 'utf8'), /Content-Security-Policy:/);
+    assert.match(await readFile(new URL('./dist/_headers', import.meta.url), 'utf8'), /media-src 'self' blob:/);
 });

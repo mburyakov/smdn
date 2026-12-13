@@ -174,6 +174,25 @@ export function hydrate(container: ParentNode, eager = false) {
         const token = `${currentEpoch}:${resourceGeneration}:${path}`;
         if (image.dataset.loadedResource !== token) {image.dataset.loadedResource = token; if (eager) loadImage(image); else {imageObserver.observe(image); observed.add(image);}}
     }
+    for (const button of container.querySelectorAll<HTMLButtonElement>('button[data-play-media]')) {
+        button.onclick = async () => {
+            const player = button.parentElement?.querySelector<HTMLMediaElement>('audio,video');
+            if (!player || button.disabled) return;
+            const currentGeneration = resourceGeneration, original = button.textContent;
+            button.disabled = true; button.textContent = 'Загрузка…';
+            try {
+                const url = await resources.url(validatePath(button.dataset.playMedia!), button.dataset.mediaRoot, player.tagName === 'AUDIO' ? 'audio' : 'video');
+                if (epoch !== currentEpoch || currentGeneration !== resourceGeneration || !button.isConnected) return;
+                player.src = url; player.hidden = false; button.hidden = true;
+                await player.play().catch(() => {});
+            } catch (reason) {
+                if (button.isConnected) {button.textContent = 'Повторить загрузку'; button.title = (reason as Error).message;}
+            } finally {
+                button.disabled = false;
+                if (button.textContent === 'Загрузка…') button.textContent = original;
+            }
+        };
+    }
     for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')) {
         const target = new URL(link.href); let path: string;
         try {path = validatePath(decodeURIComponent(target.pathname.slice(1)));} catch {continue;}
