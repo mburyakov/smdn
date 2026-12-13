@@ -2,14 +2,13 @@ import L from 'leaflet';
 import {readWorkspaceFile,hydrate} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {priceText,mapPreview} from './presentation.js';
-import {markerStyle, featureStyle, mapColor} from '../map-style.ts';
+import {markerStyle, featureStyle, mapColor, markerIcon, markerUndecided as undecided} from '../map-style.ts';
 import {selectMapZones} from '../map-zones.ts';
 
 let map,markers,boundaries,selectedMarker,selectedUnitId,previewMarker,lastContext,generation=0;
 export function mapView(){if(map){const center=map.getCenter();return {latitude:center.lat,longitude:center.lng,zoom:map.getZoom()};}}
 export function stopMap(){map?.stop();}
 export function clearMapSelection(){previewMarker?.closeTooltip();selectedMarker?.getElement?.()?.classList.remove('is-selected');selectedMarker=undefined;selectedUnitId=undefined;}
-const undecided=unit=>unit.format==='markdown'&&(!unit.status||unit.status.value==='none');
 function bindPreview(marker,units,select){
     let closeTimer,content;
     const cancelClose=()=>clearTimeout(closeTimer);
@@ -49,7 +48,7 @@ function bindPreview(marker,units,select){
         const element=marker.getElement();
         // The native title would cover the preview with a second browser tooltip.
         element.removeAttribute('title');
-        element.setAttribute('aria-label',`${units[0].title} · ${priceText(units[0])}${units.length>1?' · Квартир в этой точке: '+units.length:''}`);
+        element.setAttribute('aria-label',`${units.length>1?'Квартир в этой точке: '+units.length+'. ':''}${units.map(unit=>`${unit.title} · ${priceText(unit)} · ${unit.status_text||'Без решения'}`).join('; ')}`);
         L.DomEvent.off(element,'blur',marker.closeTooltip,marker);
         element.addEventListener('blur',closeSoon);
     });
@@ -87,11 +86,9 @@ export async function showMap(data,onSelect,viewState) {
     const points=new Map();
     for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
     for(const units of points.values()) {
-        const unit=units[0],point=position(unit),empty=undecided(unit);
+        const unit=units[0],point=position(unit),empty=units.every(undecided),useIcon=unit.format==='markdown'||units.length>1;
         const prices=priceText({listings:units.flatMap(unit=>unit.listings)});
-        const source=(unit.source_label||'').match(/[A-ZА-Я]/g)?.slice(0,2).join('')||(unit.source_label||'?').slice(0,1);
-        const uncertainty=unit.location_certainty==='fake'?'×':unit.location_certainty&&(unit.location_certainty!=='confirmed'||['area','street'].includes(unit.location_precision))?'?':'';
-        const marker=unit.format==='markdown'?L.marker([point.latitude,point.longitude],{pane:'rental-points',title:`${unit.title} · ${prices} · ${unit.status_text||'Без решения'}`,icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:`<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${e(unit.source_label)}"><circle cx="16" cy="16" r="13" fill="${empty?'white':e(unit.map_color)}" stroke="${empty?e(unit.map_color):'white'}" stroke-width="2" ${uncertainty?'stroke-dasharray="3 2"':''}/><text x="16" y="20" text-anchor="middle" fill="${empty?e(unit.map_color):'white'}" font-size="11" font-weight="bold">${e(source)}</text>${uncertainty?`<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>`:''}</svg>${prices?`<span class="map-price">${e(prices)}</span>`:''}`})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:units.length>1?9:6,fillOpacity:.8,...markerStyle(unit)});
+        const marker=useIcon?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:markerIcon(units)+(prices?`<span class="map-price">${e(prices)}</span>`:'')})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:6,fillOpacity:.8,...markerStyle(unit)});
         const select=chosen=>{
             marker.closeTooltip();
             selectedMarker?.getElement?.()?.classList.remove('is-selected');
@@ -99,9 +96,9 @@ export async function showMap(data,onSelect,viewState) {
             marker.getElement?.()?.classList.add('is-selected');
             onSelect?.([chosen,...units.filter(unit=>unit!==chosen)]);
         };
-        if(unit.format==='markdown')bindPreview(marker,units,select);
+        if(useIcon)bindPreview(marker,units,select);
         else marker.bindTooltip(e(`${unit.source_label||''} · ${unit.status_text||'Без решения'} · ${unit.map_note||''}${units.length>1?' · Квартир: '+units.length:''}`));
-        if(unit.format!=='markdown'&&prices)marker.bindTooltip(e(prices),{permanent:true,direction:'right',offset:[12,0],className:'map-price'});
+        if(!useIcon&&prices)marker.bindTooltip(e(prices),{permanent:true,direction:'right',offset:[12,0],className:'map-price'});
         marker.on('click',()=>select(units[0])).addTo(markers);
         const restored=units.find(unit=>unit.id===(viewState?.card||data.selectedUnitId)||unit.all_listing_ids.includes(viewState?.card||data.selectedUnitId));
         if(restored)restoreSelection=()=>select(restored);
@@ -126,7 +123,7 @@ export async function showMap(data,onSelect,viewState) {
     }catch(error){if(current!==generation)return;document.querySelector('#zones-status').textContent+=` Границы зон недоступны: ${error.message}`;}
     if(current!==generation)return;
     const legendGroup=(label,items,className)=>items.size?`<div class="legend-group ${className}" role="group" aria-label="${e(label)}"><strong>${e(label)}:</strong>${[...items.values()].join('')}</div>`:'';
-    document.querySelector('#map-legend').innerHTML=legendGroup('Статус квартиры',statuses,'legend-statuses')+legendGroup('Границы зон',zoneLegend,'legend-boundaries')+(groups.some(u=>u.format==='markdown')?'<div>? — метка требует проверки; × — фиктивная позиция. Буквы — источник.</div>':'');
+    document.querySelector('#map-legend').innerHTML=legendGroup('Статус квартиры',statuses,'legend-statuses')+legendGroup('Границы зон',zoneLegend,'legend-boundaries')+(groups.some(u=>u.format==='markdown')?'<div>? — метка требует проверки; × — фиктивная позиция. Буквы — источник одиночной квартиры.</div>':'')+([...points.values()].some(units=>units.length>1)?'<div>Число в круге — количество квартир. Каждая равная доля — статус одной квартиры; белая доля — «Без решения».</div>':'');
     map.stop();map.invalidateSize({pan:false});
     if(viewState)map.setView([viewState.latitude,viewState.longitude],viewState.zoom,{animate:false});
     else if(fit&&bounds.isValid())map.fitBounds(bounds,{padding:[35,35],animate:false});
