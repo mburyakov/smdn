@@ -6,7 +6,7 @@
 
 Квартир: **2**.
 
-- [Комплекс у моря](../listings/123/index.md "smdn:use")
+- [Квартира у моря](../listings/123/index.md "smdn:use")
 
 - [Квартира после просмотра](../listings/456/index.md "smdn:use")
 

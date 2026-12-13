@@ -39,7 +39,8 @@ export type Unit = OldCatalogue['units'][number] & {
     checked_at?: string;
     published_at?: string;
     time_zone?: string;
-    viewing_at?: string
+    viewing_at?: string;
+    worked?: boolean
 };
 
 export interface CatalogueOptions {
@@ -191,13 +192,14 @@ export function buildCatalogue(rentals: readonly Rental[], now = new Date(), opt
             published_at: m.group.map(r => value(r, 'published-at')).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
             time_zone: options.criteria?.timeZone,
             viewing_at: value(m.root, 'object-viewing-at'),
+            worked: !['none', 'unavailable'].includes(state) || m.group.some(r => r.hasWorkNotes || values(r, 'comment').some(text => !!text.trim()) || value(r, 'object-viewed') === 'true' || !!value(r, 'object-viewing-at')),
             status,
             status_text: status ? objectLabels[state]! : '',
             filter_status: allClosed || state === 'unavailable' ? 'unavailable' : state,
             active: groupLive && state !== 'unavailable',
             source_inactive: allClosed,
             visible: true,
-            viewed: state === 'viewed' || value(m.root, 'object-viewed') === 'true',
+            viewed: ['viewed', 'viewed_in_progress'].includes(state) || value(m.root, 'object-viewed') === 'true',
             map_color: objectColors[state] ?? objectColors.none!,
             map_label: objectLabels[state] ?? state,
             map_dash: m.certainty === 'confirmed' && !['area', 'street'].includes(m.precision) ? '' : '4 4',

@@ -6,6 +6,60 @@ import {join} from 'node:path';
 import {buildCollections} from './collections.js';
 import {parseDocument} from './documents.js';
 
+test('work selections distinguish research from personal work and retain closed and rejected history across duplicates', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-work-selections-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources', 'agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  const records = [
+   ['fresh', '', 'Проверены фото; точный дом не установлен.', 'active'],
+   ['placeholder', '', '> ## Комментарии пользователя\n> - комментарий:\n> - URL: https://example.test/placeholder\n> - Статус архива: сохранён.', 'active'],
+   ['price-research', '', '> ## Анализ и переписка · 31.10.2026\n> Антиметка цены приведена к €3000.', 'active'],
+   ['comment', '', '[Хочу уточнить условия](smdn: "user-comment").', 'active'],
+   ['historical-comment', '', '> ## Комментарии пользователя\n> - Нравится вид из окна.', 'active'],
+   ['inline-comment', '', '11.12.2026 — пользователь уточнил: квартира 301, просмотра не было.', 'active'],
+   ['reply', '[awaiting_reply](smdn: "object-status")', '', 'active'],
+   ['closed', '', '[Сообщения агента](smdn: "correspondence")', 'closed'],
+   ['unknown', '', '### Переписка\n\nЖдём ответа агента.', 'unknown'],
+   ['viewed', '[viewed](smdn: "object-status")', '', 'active'],
+   ['continued', '[Был просмотр, ещё в работе](smdn: "object-status")', '', 'active'],
+   ['viewed-reply', '[needs_reply](smdn: "object-status") [да](smdn: "object-viewed")', '', 'active'],
+   ['rejected', '[manual_rejected](smdn: "object-status") [да](smdn: "object-viewed")', '', 'active'],
+   ['seasonal', '[short_term](smdn: "object-status")', '', 'active'],
+   ['primary', '', '', 'closed'],
+   ['duplicate', '[Primary](../primary/index.md "smdn:duplicate")', '### Переписка\n\nАгент ответил.', 'active'],
+   ['upcoming', '[viewing_scheduled](smdn: "object-status") [2026-12-14T10:00:00+02:00](smdn: "object-viewing-at")', '', 'active'],
+   ['past', '[viewing_scheduled](smdn: "object-status") [2026-12-12T10:00:00+02:00](smdn: "object-viewing-at")', '', 'active']
+  ];
+  for (const [id, summary, comments, status] of records) {
+   await mkdir(join(root, 'listings', id!), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[${status}](smdn: "status") [Agent](../../sources/agent/index.md "smdn:source") ${summary}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR 1800 per month](smdn: "price")\n\n### Comments\n\n${comments}\n`);
+  }
+  for (const work of ['ever', 'never', 'current']) await writeFile(join(root, `collections/${work}.md`), `# ${work}\n\n[${work}](smdn: "query-work")\n\n## Results\n\n[smdn-collections]: smdn:generated\n`);
+  await writeFile(join(root, 'collections/viewings.md'), '# Просмотры\n\n[all](smdn: "query-viewings")\n\n## Results\n\n[smdn-collections]: smdn:generated\n');
+  const now = new Date('2026-12-13T10:00:00Z');
+  await buildCollections(root, {now});
+  const selected = async (name: string) => new Set(parseDocument(await readFile(join(root, `collections/${name}.md`), 'utf8'), `collections/${name}.md`).cards.map(c => c.targetIdentity));
+  assert.deepEqual(await selected('never'), new Set(['fresh', 'placeholder', 'price-research']));
+  assert.deepEqual(await selected('current'), new Set(['comment', 'historical-comment', 'inline-comment', 'reply', 'continued', 'primary', 'upcoming', 'past']));
+  assert.deepEqual(await selected('ever'), new Set(['comment', 'historical-comment', 'inline-comment', 'reply', 'closed', 'unknown', 'viewed', 'continued', 'viewed-reply', 'rejected', 'seasonal', 'primary', 'upcoming', 'past']));
+  const viewings = await readFile(join(root, 'collections/viewings.md'), 'utf8');
+  assert.match(viewings, /### Предстоящие просмотры\n\n- \[upcoming\]/);
+  assert.match(viewings, /### Результат просмотра требует уточнения\n\n- \[past\]/);
+  assert.deepEqual(await selected('viewings'), new Set(['viewed', 'continued', 'viewed-reply', 'rejected', 'upcoming', 'past']));
+  const repeated = await buildCollections(root, {now});
+  assert.equal(repeated.written.length, 0);
+  const commentFile = join(root, 'listings/comment/index.md');
+  const original = await readFile(commentFile, 'utf8');
+  await writeFile(commentFile, original.replace('[active]', '[closed]'));
+  await buildCollections(root, {now});
+  assert.equal((await selected('current')).has('comment'), false);
+  assert.equal((await selected('ever')).has('comment'), true);
+  assert.equal((await selected('never')).has('comment'), false);
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
 test('a floor exclusion keeps expensive, unknown and conflicting offers and honors an accepted floor', async () => {
  const root = await mkdtemp(join(tmpdir(), 'rental-floor-selection-'));
  try {

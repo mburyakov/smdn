@@ -20,6 +20,9 @@ export function readQuery(source: string, file: string) {
     const text = (name: string) => first(name) ? plainText(first(name)!) : '';
     const yes = (name: string) => ['true', 'да'].includes(text(name).toLowerCase());
     const sourceLink = first('source');
+    const workValue = text('work').toLowerCase();
+    const work = ({ever: 'ever', 'были в работе': 'ever', never: 'never', 'не были в работе': 'never', current: 'current', 'сейчас в работе': 'current'} as Record<string, string>)[workValue] ?? '';
+    if (workValue && !work) throw new Error('Неизвестный query-work: ' + text('work'));
     return {
         enabled: annotations.some(a => a.name.startsWith('query-')),
         active: yes('active'),
@@ -32,6 +35,8 @@ export function readQuery(source: string, file: string) {
         status: text('status'),
         viewed: yes('viewed'),
         viewings: yes('viewings'),
+        allViewings: ['all', 'все просмотры'].includes(text('viewings').toLowerCase()),
+        work,
         unknown: yes('unknown-location'),
         criteria: yes('criteria'),
         region: yes('region'),

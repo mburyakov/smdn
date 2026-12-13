@@ -23,6 +23,7 @@ export interface Rental {
     summarySource?: string;
     listingSource?: string;
     commentsSource?: string;
+    hasWorkNotes?: boolean;
     properties: Properties;
     relations: (Relation & {file?: string})[];
     photos: Photo[];

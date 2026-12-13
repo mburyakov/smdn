@@ -66,6 +66,21 @@ export function isGroundFloor(text: string) {
     return /^(?:ground(?:[ _-]*floor)?|gf|0|нулевой этаж|цоколь)(?:\b|$)/i.test(text.trim());
 }
 
+/** Compatibility with user notes and conversations preserved by the migration. */
+function historicalWorkNotes(source: string) {
+    const text = source.replace(/^(?:[ \t]*>[ \t]?)+/gm, '');
+    if (/(?:Сообщение|Комментарий) пользователя(?:[,\s]+дословно)?\s*:|Пользователь:\s*[«"]\S|пользователь (?:уточнил|подтвердил|предположил|сообщил|написал|сказал|отметил|добавил)|подтверждено пользователем/iu.test(text)) return true;
+    if (/\]\([^\n)]*(?:\/communications\/|correspondence[^/)]*\.json)/i.test(text)) return true;
+    return text.split(/(?=^#{1,6}\s)/m).some(section => {
+        const [heading = '', ...lines] = section.split('\n');
+        if (!/^#{1,6}\s+(?:Комментарии пользователя|Комментарий пользователя|Исключение пользователя|Переписка|Переписки|WhatsApp|Чат)(?:\s|[·:—]|$)/iu.test(heading)) return false;
+        return lines.some(line => {
+            const content = line.replace(/^\s*[-*]\s*/, '').trim();
+            return content && !/^(?:URL:|Статус архива:|комментарий:\s*$)/iu.test(content);
+        });
+    });
+}
+
 /** ANN is interpreted by domain scope; research never overwrites source statements. */
 export function parseCard(source: string, file: string, options: { render?: boolean } = {}): Rental {
     validatePath(file);
@@ -170,6 +185,7 @@ export function parseCard(source: string, file: string, options: { render?: bool
         summarySource,
         listingSource,
         commentsSource,
+        hasWorkNotes: historicalWorkNotes(commentsSource) || annotated.annotations.some(a => a.position!.start.offset >= commentsStart && ['user-comment', 'correspondence'].includes(a.name) && !!plainText(a).trim()),
         html,
         descriptionHtml: html,
         updates: []
