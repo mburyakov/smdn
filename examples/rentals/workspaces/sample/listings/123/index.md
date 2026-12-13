@@ -1,6 +1,6 @@
 # Квартира у моря
 
-[Ждём ответа](smdn: "object-status"): Ждём план квартиры
+[Ждём ответа](smdn: "object-status"): [Ждём план квартиры](smdn: "next-action")
 
 [Объявление актуально](smdn: "status") на [Bazaraki](<../../sources/example/index.md> "smdn:source"). Дата последней проверки источника не установлена.
 

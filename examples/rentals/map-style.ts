@@ -42,6 +42,12 @@ export function markerIcon(units: readonly MarkerAppearance[]): string {
     }).join('');
     const unit = units[0]!, empty = markerUndecided(unit);
     const source = (unit.source_label ?? '').match(/[A-ZА-Я]/g)?.slice(0, 2).join('') || (unit.source_label || '?').slice(0, 1);
-    const label = grouped ? `${units.length} квартир в этой точке` : unit.source_label || 'Источник';
-    return `<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${attribute(label)}">${body}${grouped ? `<circle cx="16" cy="16" r="13" fill="none" stroke="${units.some(markerUndecided) ? '#64748b' : 'white'}" stroke-width="1"${uncertainty ? ' stroke-dasharray="3 2"' : ''}/><circle cx="16" cy="16" r="6.5" fill="white"/>` : ''}<text x="16" y="20" text-anchor="middle" fill="${grouped ? '#172f27' : empty ? mapColor(unit.map_color) ?? '#64748b' : 'white'}" font-size="${grouped ? 10 : 11}" font-weight="bold">${grouped ? units.length : attribute(source)}</text>${uncertainty ? `<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>` : ''}</svg>`;
+    const label = grouped ? `Квартир в этой точке: ${units.length}` : unit.source_label || 'Источник';
+    // Keep the dashed outline outside the sectors: their solid strokes must
+    // not fill its gaps, including when every undecided sector is white.
+    const outline = grouped ? uncertainty
+        ? '<circle cx="16" cy="16" r="14.5" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="3 2"/>'
+        : `<circle cx="16" cy="16" r="13" fill="none" stroke="${units.some(markerUndecided) ? '#64748b' : 'white'}" stroke-width="1"/>` : '';
+    const badge = grouped ? '<circle cx="16" cy="16" r="6.5" fill="white"/>' : '';
+    return `<svg width="32" height="32" viewBox="0 0 32 32" aria-label="${attribute(label)}">${body}${outline}${badge}<text x="16" y="20" text-anchor="middle" fill="${grouped ? '#172f27' : empty ? mapColor(unit.map_color) ?? '#64748b' : 'white'}" font-size="${grouped ? 10 : 11}" font-weight="bold">${grouped ? units.length : attribute(source)}</text>${uncertainty ? `<text x="27" y="10" text-anchor="middle" fill="black" stroke="white" paint-order="stroke" stroke-width="2" font-size="12">${uncertainty}</text>` : ''}</svg>`;
 }

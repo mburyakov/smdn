@@ -13,12 +13,14 @@ import {type FileEntry, type FileStore, StorageError} from '../cards/storage.js'
 const sourceCard = parseRental('# Example\n\n[Сайт](https://example.org)\n', 'sources/example/index.md', {render: false});
 const text = (summary = '', body = '', comments = '') => `# Квартира\n\n[Example](../../sources/example/index.md "smdn:source"). [active](smdn: "status").\n\n${summary}\n\n### [Объявление](https://example.org/1 "smdn:url")\n\n[EUR 1800 per month](smdn: "price"). [2](smdn: "bedrooms").\n\n${body}\n\n### Comments\n\n${comments}\n`;
 const card = (id: string, summary = '', body = '', comments = '') => parseRental(text(summary, body, comments), `listings/${id}/index.md`, {render: false});
-test('user comments precede the decision summary and remain available outside the property table', () => {
-    const rental = card('one', '[viewed](smdn: "object-status") — **В квартире удушающий запах, как в Danaos2.**', '', '[Плесень в шкафах](smdn: "user-comment").');
+test('only explicit verdicts and current actions appear above the chat, not research or call histories', () => {
+    const rental = card('one', '[viewed](smdn: "object-status") — Совпадает с другой публикацией по кухне и дивану.\n\n[Удушающий запах, как в Danaos2. Газовая плита.](smdn: "verdict")\n\n[Просмотр предложен на 14.12 в 14:00, утром перезвонить.](smdn: "next-action")', '[Рекламное обещание](smdn: "verdict")', '[Позвонил владельцу, вчера он был готов показать, затем не смог.](smdn: "user-comment").\n\n[Фасад совпадает с другим объявлением](smdn: "comment").');
     assert.deepEqual(importantNotes(cardProperties(rental)), [
-        {text: 'Плесень в шкафах'},
-        {text: '**В квартире удушающий запах, как в Danaos2.**', markdown: true},
+        {text: 'Удушающий запах, как в Danaos2. Газовая плита.'},
+        {text: 'Просмотр предложен на 14.12 в 14:00, утром перезвонить.'},
     ]);
+    assert.match(rental.commentsSource!, /Позвонил владельцу/);
+    assert.equal(rental.hasWorkNotes, true);
 });
 test('current summary, source content and comments have independent scopes; identity follows layout', () => {
     const r = card('one', '[awaiting_reply](smdn: "object-status")', 'Адрес: [Пафос](smdn: "address"). ![Фото](images/a.webp)', 'В старом сообщении цена [EUR 900](smdn: "price"). [closed](smdn: "status").');

@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import {readWorkspaceFile,hydrate} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
-import {priceText,mapPreview} from './presentation.js';
+import {priceText,mapPreview,mapPriceList} from './presentation.js';
 import {markerStyle, featureStyle, mapColor, markerIcon, markerUndecided as undecided} from '../map-style.ts';
 import {selectMapZones} from '../map-zones.ts';
 
@@ -88,7 +88,7 @@ export async function showMap(data,onSelect,viewState) {
     for(const units of points.values()) {
         const unit=units[0],point=position(unit),empty=units.every(undecided),useIcon=unit.format==='markdown'||units.length>1;
         const prices=priceText({listings:units.flatMap(unit=>unit.listings)});
-        const marker=useIcon?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:markerIcon(units)+(prices?`<span class="map-price">${e(prices)}</span>`:'')})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:6,fillOpacity:.8,...markerStyle(unit)});
+        const marker=useIcon?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:markerIcon(units)+(units.length>1||prices?mapPriceList(units):'')})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:6,fillOpacity:.8,...markerStyle(unit)});
         const select=chosen=>{
             marker.closeTooltip();
             selectedMarker?.getElement?.()?.classList.remove('is-selected');

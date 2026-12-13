@@ -57,6 +57,8 @@ test('group markers retain undecided sectors and uncertainty from any apartment,
     assert.equal((group.match(/data-marker-sector=/g) ?? []).length, 3);
     assert.match(group, /data-marker-sector="1"[^>]+fill="white" stroke="#64748b"/);
     assert.match(group, /stroke-dasharray="3 2"/);
+    assert.match(group, /r="14\.5" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="3 2"/);
+    assert.match(markerIcon([undecided, undecided]), /r="14\.5" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="3 2"/);
     assert.match(group, />\?<\/text>/);
     assert.match(markerIcon([decided, {...undecided, location_certainty: 'fake'}]), />×<\/text>/);
     assert.match(markerIcon([decided, {...decided, location_precision: 'street'}]), />\?<\/text>/);

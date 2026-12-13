@@ -18,6 +18,13 @@ export function mapCardOption(unit,id){
  const price=primary?.price!=null?priceText({listings:[primary]}):priceText(unit);
  return `<button type="button" class="map-card-option" data-map-card="${e(id)}" aria-pressed="false" title="${e(unit.title)}"><strong>${e(price||'Цена не указана')}</strong><span>${e(primary?.seller||'Контакт не указан')}</span></button>`;
 }
+export function mapPriceList(units){
+ return `<span class="map-price${units.length>1?' map-price-list':''}">${units.map(unit=>{
+  const primary=(unit.publications||unit.listings).find(p=>p.id===unit.primary_listing_id);
+  const price=primary?.price!=null?priceText({listings:[primary]}):priceText(unit),contact=primary?.seller||'Контакт не указан';
+  return units.length>1?`<span class="map-price-row"><strong>${e(price||'Цена не указана')}</strong><small title="${e(contact)}">${e(contact)}</small></span>`:e(price||'Цена не указана');
+ }).join('')}</span>`;
+}
 const mapURL=coords=>`https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
 const coordsText=coords=>`${Number(coords.latitude).toFixed(6)}, ${Number(coords.longitude).toFixed(6)}`;
 const highlight=(text,color,classes='')=>`<span class="${classes}${color?' status-highlight':''}"${color?` style="--status-color:${e(color)}"`:''}>${e(text)}</span>`;
@@ -67,7 +74,7 @@ function communicationHTML(unit){const review=unit.communication_review;if(!revi
 function publicationsHTML(unit){const publications=unit.publications||unit.listings;
  return `<div class="sources">${publications.map(p=>{const status=p.advertised_status==='rented'?'Сдано по данным источника':p.advertised_status==='inactive'?'Объявление снято':p.status_text||'';return `<div class="source-row"><a href="${e(safeURL(p.url))}" target="_blank" rel="noreferrer">${e(p.source)}${p.display_id?' · '+e(p.display_id):''} ↗</a><span>${e(money(p.price,p.currency))}${p.seller?' · '+e(p.seller):''}</span>${status?`<span class="publication-status ${p.advertised_status==='rented'?'rented':''}">${e(status)}</span>`:''}${p.available_from_text?`<span>Доступность в объявлении: ${e(p.available_from_text)}</span>`:''}<a href="${e(p.record_url)}" target="_blank">Архив и исследование ↗</a></div>`;}).join('')}${publications.length>1?'<span>Публикации одной квартиры. Условия и доступность указаны по каждому источнику.</span>':''}</div>`;
 }
-const propertyLabels={price:'Цена','object-status':'Решение',status:'Объявление',source:'Источник',url:'Ссылка на объявление','published-at':'Опубликовано','checked-at':'Проверено',bedrooms:'Спальни',floor:'Этаж',area:'Площадь',bathrooms:'Санузлы',address:'Адрес',building:'Здание',location:'Метка источника','location-status':'Точность исходной метки','object-location':'Принятая локация','object-location-precision':'Точность принятой локации','object-fake-location':'Фиктивная позиция',duplicate:'Основная карточка',seller:'Продавец','available-from':'Доступно с',pets:'Животные',parking:'Парковка',furnishing:'Мебель','object-viewing-at':'Просмотр','object-viewed':'Просмотр состоялся'};
+const propertyLabels={price:'Цена','object-status':'Решение',status:'Объявление',source:'Источник',url:'Ссылка на объявление','published-at':'Опубликовано','checked-at':'Проверено',bedrooms:'Спальни',floor:'Этаж',area:'Площадь',bathrooms:'Санузлы',address:'Адрес',building:'Здание',location:'Метка источника','location-status':'Точность исходной метки','object-location':'Принятая локация','object-location-precision':'Точность принятой локации','object-fake-location':'Фиктивная позиция',duplicate:'Основная карточка',seller:'Продавец','available-from':'Доступно с',pets:'Животные',parking:'Парковка',furnishing:'Мебель','object-viewing-at':'Просмотр','object-viewed':'Просмотр состоялся',verdict:'Краткий вывод','next-action':'Дальнейшее действие'};
 const propertyOrder=['price','object-status','status','source','url','published-at','bedrooms','floor','area','bathrooms','object-viewing-at','available-from','address','building','object-location','object-location-precision','location','location-status','checked-at'];
 export function propertyList(rows=[]){
  const rank=name=>{const index=propertyOrder.indexOf(name);return index<0?propertyOrder.length:index;};
