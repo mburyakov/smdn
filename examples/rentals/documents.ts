@@ -10,6 +10,8 @@ import type {Card, Relation} from '../cards/cards.js';
 import {rentalMedia} from './media.js';
 import type {Rental} from './model.js';
 import type {AnnotatedProperty} from './profile.js';
+import {isMessagesFile, renderConversation} from './conversations.js';
+import {parseMessages, type MessageConversation} from '../cards/messages.js';
 
 export interface DocumentCard extends Card {
     properties?: AnnotatedProperty[];
@@ -18,11 +20,15 @@ export interface DocumentCard extends Card {
     targetIdentity?: string;
     historical?: boolean;
 }
-export interface RentalDocument {source: string; html: string; cards: DocumentCard[]; title: string}
+export interface RentalDocument {source: string; html: string; cards: DocumentCard[]; title: string; kind?: 'messages'; conversation?: MessageConversation}
 
 /** A document retains its authored structure. Only explicit use items embed a target. */
 export function parseDocument(source: string, file: string, rental?: Rental, options: {render?: boolean; card?: string} = {}): RentalDocument {
     const render = options.render !== false;
+    if (isMessagesFile(file)) {
+        const conversation = parseMessages(source);
+        return {source, kind: 'messages', title: conversation.title, cards: [], conversation, html: render ? renderConversation(conversation, file) : ''};
+    }
     if (rental?.format === 'markdown') {
         const markdown = parseMarkdown(source);
         assertValid(interpretAnnotations(markdown));

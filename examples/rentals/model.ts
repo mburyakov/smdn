@@ -4,6 +4,7 @@ import {cardFile, isGroundFloor, objectLabels, parseCard, point, price} from './
 import {type Point, type Zones, zonesFor} from './geography.js';
 import {distanceMeters} from './geo.mjs';
 import {objectColors} from './statuses.js';
+import type {ConversationSummary} from './conversations.js';
 
 export type {Rental, Photo} from './legacy-model.js';
 export {value, values, validId, availabilityWindow, renderNotes} from './legacy-model.js';
@@ -25,6 +26,7 @@ export interface Criteria {
 type OldCatalogue = ReturnType<typeof legacy.buildCatalogue>;
 export type Unit = OldCatalogue['units'][number] & {
     format?: 'markdown';
+    message_files?: ConversationSummary[];
     body_html?: string;
     history_file?: string;
     source_key?: string;

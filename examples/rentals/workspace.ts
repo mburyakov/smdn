@@ -6,6 +6,7 @@ import {parseDocument, type DocumentCard, type RentalDocument} from './documents
 import {cardProperties} from './profile.js';
 import {readCriteria} from './queries.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
+import {correspondenceReferences, conversationSummary, type ConversationSummary} from './conversations.js';
 
 interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; previews?: Map<string, DocumentCard>; rental?: Rental; error?: string}
 const isRental = isRentalFile;
@@ -129,7 +130,14 @@ export class RentalWorkspace {
                 if (!unit || unit.format !== 'markdown') return unit;
                 if (!presentations.has(unit.id)) {
                     const primary = [...next.values()].find(s=>s.rental?.id===unit.primary_listing_id&&s.rental.type==='listing')!.rental!;
-                    presentations.set(unit.id,{...unit,body_html:renderRental(primary)});
+                    const messageFiles: ConversationSummary[] = [];
+                    for (const ref of correspondenceReferences(primary.source, primary.file)) {
+                        const state = next.get(ref.file);
+                        const conversation = state?.index?.conversation ?? state?.document?.conversation;
+                        if (conversation) messageFiles.push(conversationSummary(conversation, ref.file));
+                        else warnings.push(`${primary.file}: переписка ${ref.file} не найдена или некорректна`);
+                    }
+                    presentations.set(unit.id,{...unit,body_html:renderRental(primary),message_files:messageFiles});
                 }
                 return presentations.get(unit.id)!;
             };
@@ -155,7 +163,7 @@ export class RentalWorkspace {
             this.currentFile = file;
             const revision = [...next].sort(([a], [b]) => a.localeCompare(b)).map(([path, state]) => path + ':' + state.version).join('\n');
             return {name: root.name, file, files: root.files.sort(), source: selected.source, sourceRevision: selected.version,
-                title: selected.document.title, html: selected.document.html, cards, revision,
+                title: selected.document.title, kind: selected.document.kind, html: selected.document.html, cards, revision,
                 warnings: [...warnings, ...catalogue.warnings], units: cards.flatMap(card => card.unit ? [card.unit] : [])};
         });
         this.operation = task.catch(() => {});

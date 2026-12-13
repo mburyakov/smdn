@@ -22,6 +22,8 @@ Bedrooms: [2](smdn: "bedrooms").
 
 Ждём план квартиры
 
+[WhatsApp · Катерина](../../communications/whatsapp-example/messages.md "smdn:correspondence"). Оригинал и русский перевод сохранены в одном сообщении как два потока.
+
 #### Описание и история
 
 Две спальни, балкон. Цена снижена с 1500 до 1400 €.

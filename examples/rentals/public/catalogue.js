@@ -1,14 +1,16 @@
 import {showMap,clearMapSelection} from './map.js';
 import {card as renderUnit,propertyList,priceText,highlightStatuses} from './presentation.js';
-import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard} from '../browser.ts';
+import {loadDocument, saveDocument, previewDocument, hydrate, openDocument, setNavigationGuard,readWorkspaceFile} from '../browser.ts';
 import {escapeHTML as e} from './markdown.js';
 import {filePicker} from './file-picker.js';
 import {startProgress,stopProgress,updateProgress} from './loading.js';
 import {readMapZones} from '../map-zones.ts';
+import {renderMessagesFile} from '../conversations.ts';
 const $=selector=>document.querySelector(selector), documentView=$('#document-content'), editor=$('#markdown-editor');
 document.addEventListener('click',event=>{const menu=$('#storage-menu');if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')$('#storage-menu').open=false;});
 let snapshot, displayedCards=[], selectedId, baseline, loading=false, saving=false, view='map', navigation=0, renderedRevision='';
+let conversationReturnView;
 const dirty=()=>!!baseline&&editor.value!==baseline.source;
 const canLeave=()=>!saving&&(!dirty()||confirm('В Markdown есть несохранённые изменения. Закрыть без сохранения?'));
 setNavigationGuard(canLeave);
@@ -20,7 +22,7 @@ function selectCard(id,scroll=false){
  selectedId=entry?.id;
  for(const button of $('#map-card-options').querySelectorAll('[data-map-card]'))button.setAttribute('aria-pressed',String(button.dataset.mapCard===selectedId));
  for(const item of documentView.querySelectorAll('[data-card-id]'))item.classList.toggle('is-active',item.dataset.cardId===selectedId);
- $('#inspector').hidden=view==='map'&&!entry;
+ $('#inspector').hidden=!displayedCards.length||view==='map'&&!entry;
  $('#selection-empty').hidden=!!entry;$('#card-view').hidden=!entry;
  if(!entry){if(view==='map')clearMapSelection();return;}
  $('#card-name').textContent=entry.historical?entry.name:entry.unit?.title||entry.name;
@@ -47,6 +49,9 @@ function draw(data,preview=false){
   if(heading)heading.after(embed);else item.append(embed);
  }
  $('#document-title').textContent=data.title;
+ $('#open-zones').disabled=data.kind==='messages';
+ if(data.kind==='messages'&&view==='map'){conversationReturnView='map';mode('render');}
+ else if(data.kind!=='messages'&&conversationReturnView){const previous=conversationReturnView;conversationReturnView=undefined;mode(previous);}
  highlightStatuses(documentView);
  hydrate(documentView);
  const hash=decodeURIComponent(location.hash.slice(1));
@@ -153,6 +158,15 @@ let galleryUnit,photoIndex=0;
 function showPhoto(index){const photos=galleryUnit.photos;photoIndex=(index+photos.length)%photos.length;const photo=photos[photoIndex];$('#gallery-image').removeAttribute('src');$('#gallery-image').dataset.resource=photo.url;$('#gallery-image').alt=`${galleryUnit.title} — фото ${photoIndex+1}`;$('#gallery-count').textContent=`${photoIndex+1} / ${photos.length}`;hydrate($('#gallery'));}
 function openGallery(id,index=0){galleryUnit=snapshot?.units.find(unit=>unit.id===id);if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');if(!$('#gallery').open)$('#gallery').showModal();showPhoto(index);}
 document.body.addEventListener('click',event=>{const target=event.target.closest?.('[data-gallery]');if(target)openGallery(target.dataset.gallery,Number(target.dataset.index));});
+document.body.addEventListener('toggle',event=>{
+ const details=event.target;
+ if(!details.matches?.('.linked-conversation')||!details.open||details.dataset.loaded||details.dataset.loading)return;
+ details.dataset.loading='true';const content=details.querySelector('.conversation-content');content.textContent='Загрузка переписки…';
+ void readWorkspaceFile(details.dataset.conversationFile).then(async resource=>{
+  const html=renderMessagesFile(await resource.blob.text(),details.dataset.conversationFile,true);
+  if(!details.isConnected)return;content.innerHTML=html;details.dataset.loaded='true';hydrate(content);
+ },reason=>{if(details.isConnected)content.textContent=`Не удалось открыть переписку: ${reason.message}`;}).catch(reason=>{if(details.isConnected)content.textContent=`Не удалось прочитать переписку: ${reason.message}`;}).finally(()=>{delete details.dataset.loading;});
+},true);
 $('#gallery-strip').onclick=event=>{const target=event.target.closest('[data-photo]');if(target)showPhoto(Number(target.dataset.photo));};
 $('#close-gallery').onclick=()=>$('#gallery').close();$('#previous-photo').onclick=()=>showPhoto(photoIndex-1);$('#next-photo').onclick=()=>showPhoto(photoIndex+1);
 mode('map');

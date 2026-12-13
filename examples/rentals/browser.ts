@@ -186,7 +186,7 @@ export function hydrate(container: ParentNode, eager = false) {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault(); openDocument(path, target.hash);
             };
-        } else if (path.startsWith('listings/') || path.startsWith('locations/') || path.startsWith('buildings/') || path.startsWith('sources/') || path.startsWith('index/')) {
+        } else if (path.startsWith('listings/') || path.startsWith('locations/') || path.startsWith('buildings/') || path.startsWith('sources/') || path.startsWith('communications/') || path.startsWith('index/')) {
             link.onclick = event => {
                 event.preventDefault(); const tab = window.open('about:blank', '_blank'); if (tab) tab.opener = null;
                 void resources.url(path).then(url => {if (tab && epoch === currentEpoch) tab.location.href = url; else tab?.close();}, error => {tab?.close(); showError(error);});
