@@ -22,7 +22,7 @@ export function mapPriceList(units){
  return `<span class="map-price${units.length>1?' map-price-list':''}">${units.map(unit=>{
   const primary=(unit.publications||unit.listings).find(p=>p.id===unit.primary_listing_id);
   const price=primary?.price!=null?priceText({listings:[primary]}):priceText(unit),contact=primary?.seller||'Контакт не указан';
-  return units.length>1?`<span class="map-price-row" style="--price-row-color:${e(mapColor(unit.map_color)||'#64748b')}"><strong>${e(price||'Цена не указана')}</strong><small title="${e(contact)}">${e(contact)}</small></span>`:e(price||'Цена не указана');
+  return `<span class="map-price-row" style="--price-row-color:${e(mapColor(unit.map_color)||'#64748b')}"><strong>${e(price||'Цена не указана')}</strong><small title="${e(contact)}">${e(contact)}</small></span>`;
  }).join('')}</span>`;
 }
 const mapURL=coords=>`https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;

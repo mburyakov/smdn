@@ -87,8 +87,7 @@ export async function showMap(data,onSelect,viewState) {
     for(const unit of groups){const point=position(unit),key=[point.latitude,point.longitude].map(n=>Number(n).toFixed(6)).join(',');if(!points.has(key))points.set(key,[]);points.get(key).push(unit);}
     for(const units of points.values()) {
         const unit=units[0],point=position(unit),empty=units.every(undecided),useIcon=unit.format==='markdown'||units.length>1;
-        const prices=priceText({listings:units.flatMap(unit=>unit.listings)});
-        const marker=useIcon?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:markerIcon(units)+(units.length>1||prices?mapPriceList(units):'')})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:6,fillOpacity:.8,...markerStyle(unit)});
+        const marker=useIcon?L.marker([point.latitude,point.longitude],{pane:'rental-points',icon:L.divIcon({className:'source-marker'+(empty?' is-undecided':''),iconSize:[32,32],iconAnchor:[16,16],html:markerIcon(units)+mapPriceList(units)})}):L.circleMarker([point.latitude,point.longitude],{pane:'rental-points',radius:6,fillOpacity:.8,...markerStyle(unit)});
         const select=chosen=>{
             marker.closeTooltip();
             selectedMarker?.getElement?.()?.classList.remove('is-selected');
@@ -98,7 +97,7 @@ export async function showMap(data,onSelect,viewState) {
         };
         if(useIcon)bindPreview(marker,units,select);
         else marker.bindTooltip(e(`${unit.source_label||''} · ${unit.status_text||'Без решения'} · ${unit.map_note||''}${units.length>1?' · Квартир: '+units.length:''}`));
-        if(!useIcon&&prices)marker.bindTooltip(e(prices),{permanent:true,direction:'right',offset:[12,0],className:'map-price'});
+        if(!useIcon)marker.bindTooltip(mapPriceList(units),{permanent:true,direction:'right',offset:[12,0],className:'map-price'});
         marker.on('click',()=>select(units[0])).addTo(markers);
         const restored=units.find(unit=>unit.id===(viewState?.card||data.selectedUnitId)||unit.all_listing_ids.includes(viewState?.card||data.selectedUnitId));
         if(restored)restoreSelection=()=>select(restored);
