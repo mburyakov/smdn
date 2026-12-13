@@ -81,7 +81,8 @@ export async function buildCollections(folder: string, options: CollectionOption
             if (q.excludeFloors.length) {
                 const primary = byId.get(unit.primary_listing_id)!;
                 const acceptedFloor = primary.floorScope === 'object' ? value(primary, 'floor') : '';
-                const floors = acceptedFloor ? [acceptedFloor] : publications.filter(r => value(r, 'status', 'unknown') !== 'closed').map(r => value(r, 'floor')).filter(Boolean);
+                const openPublications = publications.filter(r => value(r, 'status', 'unknown') !== 'closed');
+                const floors = acceptedFloor ? [acceptedFloor] : (openPublications.length ? openPublications : publications).map(r => value(r, 'floor')).filter(Boolean);
                 const excluded = (floor: string) => q.excludeFloors.some(other => isGroundFloor(floor) && isGroundFloor(other) || floor.trim().toLowerCase() === other.trim().toLowerCase());
                 if (floors.length && floors.every(excluded)) return false;
             }

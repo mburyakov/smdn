@@ -60,7 +60,7 @@ test('work selections distinguish research from personal work and retain closed 
  } finally {await rm(root, {recursive: true, force: true});}
 });
 
-test('a floor exclusion keeps expensive, unknown and conflicting offers and honors an accepted floor', async () => {
+test('a floor exclusion covers closed offers, keeps unknown and conflicting floors and honors an accepted floor', async () => {
  const root = await mkdtemp(join(tmpdir(), 'rental-floor-selection-'));
  try {
   await mkdir(join(root, 'collections'), {recursive: true});
@@ -69,17 +69,20 @@ test('a floor exclusion keeps expensive, unknown and conflicting offers and hono
   const rows = [
    ['upper', '1st', '', ''], ['ground', 'Ground floor', '', ''], ['zero', '0', '', ''], ['unknown', '', '', ''],
    ['conflict', 'Ground floor', '', ''], ['conflict-upper', '1st', 'conflict', ''],
-   ['accepted', '', '', '[Ground floor](smdn: "floor")'], ['accepted-upper', '1st', 'accepted', '']
+   ['accepted', '', '', '[Ground floor](smdn: "floor")'], ['accepted-upper', '1st', 'accepted', ''],
+   ['closed-ground', 'Ground floor', '', ''], ['closed-upper', '1st', '', ''], ['closed-unknown', '', '', ''],
+   ['closed-conflict', 'Ground floor', '', ''], ['closed-conflict-upper', '1st', 'closed-conflict', ''],
+   ['live-upper', '1st', '', ''], ['closed-old-ground', 'Ground floor', 'live-upper', '']
   ];
   for (const [id, floor, duplicate, accepted] of rows) {
    await mkdir(join(root, 'listings', id!), {recursive: true});
-   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[active](smdn: "status") [Agent](../../sources/agent/index.md "smdn:source") ${duplicate ? `[Primary](../${duplicate}/index.md "smdn:duplicate")` : ''}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR 2500 per month](smdn: "price") ${floor ? `[${floor}](smdn: "floor")` : ''}\n\n### Comments\n\n${accepted}\n`);
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[${id!.startsWith('closed-') ? 'closed' : 'active'}](smdn: "status") [Agent](../../sources/agent/index.md "smdn:source") ${duplicate ? `[Primary](../${duplicate}/index.md "smdn:duplicate")` : ''}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR 2500 per month](smdn: "price") ${floor ? `[${floor}](smdn: "floor")` : ''}\n\n### Comments\n\n${accepted}\n`);
   }
   const file = 'collections/upper.md';
   await writeFile(join(root, file), '# Upper floors\n\n[Ground floor](smdn: "query-exclude-floor")\n\n## Results\n\n[smdn-collections]: smdn:generated\n');
   await buildCollections(root);
   const ids = parseDocument(await readFile(join(root, file), 'utf8'), file).cards.map(c => c.targetIdentity);
-  assert.deepEqual(new Set(ids), new Set(['upper', 'unknown', 'conflict']));
+  assert.deepEqual(new Set(ids), new Set(['upper', 'unknown', 'conflict', 'closed-upper', 'closed-unknown', 'closed-conflict', 'live-upper']));
  } finally {await rm(root, {recursive: true, force: true});}
 });
 
