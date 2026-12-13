@@ -165,7 +165,13 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refre
 setInterval(()=>{if(!document.hidden)void refresh();},30000);
 $('#open-zones').onclick=()=>mode('map');
 let galleryUnit,photoIndex=0;
-function showPhoto(index){const photos=galleryUnit.photos;photoIndex=(index+photos.length)%photos.length;const photo=photos[photoIndex];$('#gallery-image').removeAttribute('src');$('#gallery-image').dataset.resource=photo.url;$('#gallery-image').alt=`${galleryUnit.title} — фото ${photoIndex+1}`;$('#gallery-count').textContent=`${photoIndex+1} / ${photos.length}`;hydrate($('#gallery'));}
+function showPhoto(index){
+ const photos=galleryUnit.photos;photoIndex=(index+photos.length)%photos.length;
+ const photo=photos[photoIndex],image=$('#gallery-image');
+ if(image.dataset.resource!==photo.url)image.removeAttribute('src');
+ image.dataset.resource=photo.url;image.alt=`${galleryUnit.title} — фото ${photoIndex+1}`;
+ $('#gallery-count').textContent=`${photoIndex+1} / ${photos.length}`;hydrate($('#gallery'));
+}
 function openGallery(id,index=0){galleryUnit=snapshot?.units.find(unit=>unit.id===id);if(!galleryUnit?.photos.length)return;$('#gallery-title').textContent=galleryUnit.title;$('#gallery-strip').innerHTML=galleryUnit.photos.map((photo,index)=>`<button data-photo="${index}"><img data-resource="${e(photo.url)}" loading="lazy" alt="Фото ${index+1}"></button>`).join('');if(!$('#gallery').open)$('#gallery').showModal();showPhoto(index);}
 document.body.addEventListener('click',event=>{const target=event.target.closest?.('[data-gallery]');if(target)openGallery(target.dataset.gallery,Number(target.dataset.index));});
 function loadConversations(container){

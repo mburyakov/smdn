@@ -9,11 +9,14 @@ let map,markers,boundaries,selectedMarker,selectedUnitId,previewMarker,lastConte
 export function clearMapSelection(){previewMarker?.closeTooltip();selectedMarker?.getElement?.()?.classList.remove('is-selected');selectedMarker=undefined;selectedUnitId=undefined;}
 const undecided=unit=>unit.format==='markdown'&&(!unit.status||unit.status.value==='none');
 function bindPreview(marker,units,select){
-    let closeTimer;
+    let closeTimer,content;
     const cancelClose=()=>clearTimeout(closeTimer);
     const closeSoon=()=>{cancelClose();closeTimer=setTimeout(()=>marker.closeTooltip(),200);};
     marker.bindTooltip(()=>{
-        const content=document.createElement('div');
+        // Leaflet requests content again while an interactive tooltip is open.
+        // Keep its hydrated photos and controls, creating the preview only on demand.
+        if(content)return content;
+        content=document.createElement('div');
         content.className='map-preview-list';
         content.innerHTML=(units.length>1?`<p class="map-preview-group">Квартир в этой точке: ${units.length}</p>`:'')+units.map(mapPreview).join('');
         content.addEventListener('click',event=>{
