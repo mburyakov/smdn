@@ -109,6 +109,58 @@ test('a zone can include uncertain candidates without treating them as confirmed
  } finally {await rm(root, {recursive: true, force: true});}
 });
 
+test('a zone retains its worked apartments after location correction, including a previous duplicate', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-zone-work-retention-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources/agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  await writeFile(join(root, 'zones.geojson'), JSON.stringify({type: 'FeatureCollection', features: [{type: 'Feature', properties: {id: 'coast', name: 'Coast'}, geometry: {type: 'Polygon', coordinates: [[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]}));
+  const record = (id: string, {summary = '', comments = '', floor = '1st', status = 'active', lon = 0.5} = {}) => `# ${id}\n\n[${status}](smdn: "status") [unverified](smdn: "location-status") [Agent](../../sources/agent/index.md "smdn:source") ${summary}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR 1800 per month](smdn: "price") [${floor}](smdn: "floor") [Point](geo:0.5,${lon} "smdn:location")\n\n### Comments\n\n${comments}\n`;
+  const records = {
+   contact: record('contact', {summary: '[needs_reply](smdn: "object-status") — перезвонить утром.'}),
+   comment: record('comment', {comments: '[Хочу посмотреть](smdn: "user-comment").'}),
+   alias: record('alias', {comments: '[Диалог](smdn: "correspondence").'}),
+   research: record('research', {comments: 'Проверены фотографии, фасад пока не найден.'}),
+   ground: record('ground', {comments: '[Хочу посмотреть](smdn: "user-comment").'}),
+   closed: record('closed', {comments: '[Хочу посмотреть](smdn: "user-comment").'}),
+   elsewhere: record('elsewhere', {lon: 4, comments: '[Хочу посмотреть](smdn: "user-comment").'})
+  };
+  for (const [id, source] of Object.entries(records)) {
+   await mkdir(join(root, 'listings', id), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), source);
+  }
+  const file = 'collections/coast.md';
+  const definition = '# Coast\n\n[coast](smdn: "query-zone") [да](smdn: "query-zone-include-uncertain") [да](smdn: "query-active") [Ground floor](smdn: "query-exclude-floor")\n\n## Results\n\n[smdn-collections]: smdn:generated\n';
+  const selected = async (path = file) => parseDocument(await readFile(join(root, path), 'utf8'), path).cards.map(c => c.targetIdentity);
+  await writeFile(join(root, file), definition);
+  await buildCollections(root);
+  assert.deepEqual(new Set(await selected()), new Set(['contact', 'comment', 'alias', 'research', 'ground', 'closed']));
+  await writeFile(join(root, 'collections/other.md'), definition);
+  await writeFile(join(root, 'collections/strict.md'), '# Strict\n\n[coast](smdn: "query-zone")\n\n## Results\n\n- [contact](../listings/contact/index.md "smdn:use")\n\n[smdn-collections]: smdn:generated\n');
+  const accepted = '[Accepted point](geo:0.5,3 "smdn:object-location") [дом](smdn: "object-location-precision")';
+  for (const [id, original] of Object.entries(records)) {
+   if (id === 'alias' || id === 'elsewhere') continue;
+   const corrected = original.replace('[active]', id === 'closed' ? '[closed]' : '[active]').replace('[1st]', id === 'ground' ? '[Ground floor]' : '[1st]').replace('[unverified]', accepted + ' [unverified]');
+   await writeFile(join(root, `listings/${id}/index.md`), corrected);
+  }
+  await mkdir(join(root, 'listings/new-primary'), {recursive: true});
+  await writeFile(join(root, 'listings/new-primary/index.md'), record('new-primary', {summary: accepted, lon: 3}));
+  await writeFile(join(root, 'listings/alias/index.md'), records.alias.replace('[active]', '[active] [Main](../new-primary/index.md "smdn:duplicate")'));
+  await buildCollections(root);
+  assert.deepEqual(new Set(await selected()), new Set(['contact', 'comment', 'new-primary']));
+  assert.deepEqual(await selected('collections/strict.md'), ['contact']);
+  assert.deepEqual(await selected('collections/other.md'), []);
+  const text = await readFile(join(root, file), 'utf8');
+  const [geographic, kept] = text.split('### В работе после уточнения локации');
+  assert(kept?.includes('../listings/new-primary/index.md'));
+  assert(!geographic?.includes('smdn:use'));
+  assert.match(await readFile(join(root, 'listings/contact/index.md'), 'utf8'), /geo:0\.5,3/);
+  const repeated = await buildCollections(root);
+  assert.equal(repeated.written.length, 0);
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
 test('maintenance builds persistent selections, preserves original notes and changes membership only when run',async()=>{
  const root=await mkdtemp(join(tmpdir(),'rental-collections-'));
  try{

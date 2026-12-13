@@ -64,12 +64,16 @@ export async function buildCollections(folder: string, options: CollectionOption
         if (!source.includes(collectionMarker)) continue;
         const q = readQuery(source, file);
         if (!q.enabled) continue;
+        const previousCards = parseDocument(source, file, undefined, {render: false}).cards.filter(c => c.use);
+        const previousOrder = new Map(previousCards.map((c, i) => [c.targetIdentity, i]));
+        const matchesZone = (unit: Unit) => !q.zone || !!unit.zone_ids?.includes(q.zone) || q.includeUncertainZone && !!unit.possible_zone_ids?.includes(q.zone);
+        const keepWorked = (unit: Unit) => unit.worked && unit.all_listing_ids.some(id => previousOrder.has(id));
         const through = q.months === undefined ? undefined : availabilityWindow(now, criteria.timeZone, q.months).through;
         const selected = catalogue.units.filter(unit => {
             if (q.active && !unit.active || q.status && q.status !== unit.filter_status || q.viewed && !unit.viewed || q.unknown && unit.location_certainty === 'confirmed' || q.criteria && unit.automatic_reasons?.length || q.rejected && !unit.automatic_reasons?.length) return false;
             if (q.work === 'ever' && !unit.worked || q.work === 'never' && (!unit.active || unit.worked)) return false;
             if (q.work === 'current' && (!unit.active || !unit.worked || ['manual_rejected', 'short_term'].includes(unit.status?.value ?? '') || unit.viewed && unit.status?.value !== 'viewed_in_progress')) return false;
-            if (q.zone && !unit.zone_ids?.includes(q.zone) && !(q.includeUncertainZone && unit.possible_zone_ids?.includes(q.zone))) return false;
+            if (!matchesZone(unit) && !keepWorked(unit)) return false;
             if (q.viewings && !(unit.status?.value === 'viewing_scheduled' && unit.viewing_at && Date.parse(unit.viewing_at) >= now.getTime())) return false;
             if (q.allViewings && !unit.viewed && unit.status?.value !== 'viewing_scheduled') return false;
             const publications = unit.all_listing_ids.map(id => byId.get(id)!).filter(r => (!q.active || value(r, 'status', 'unknown') !== 'closed') && (!q.source || r.relations.some(rel => rel.type === 'source' && rel.file === q.source)));
@@ -88,7 +92,6 @@ export async function buildCollections(folder: string, options: CollectionOption
             if (bedrooms && !unit.listings.some(l => bedrooms === '3+' ? Number(l.bedrooms) >= 3 : String(l.bedrooms) === bedrooms)) return false;
             return true;
         });
-        const previousOrder = new Map(parseDocument(source, file, undefined, {render: false}).cards.filter(c => c.use).map((c, i) => [c.targetIdentity, i]));
         if (q.sort === 'price') selected.sort((a, b) => Math.min(...a.listings.map(l => Number(l.price ?? Infinity))) - Math.min(...b.listings.map(l => Number(l.price ?? Infinity))));
         else if (q.sort === 'title') selected.sort((a, b) => a.title.localeCompare(b.title));
         else if (q.sort === 'date') {
@@ -102,12 +105,16 @@ export async function buildCollections(folder: string, options: CollectionOption
             return `- [${label(unit.title)}](${urlPath(relative(dirname(file), target.file))} "smdn:use")\n`;
         }).join('\n');
         const upcoming = (unit: Unit) => unit.status?.value === 'viewing_scheduled' && !unit.viewed && !!unit.viewing_at && Date.parse(unit.viewing_at) >= now.getTime();
+        const keptWorked = selected.filter(unit => !matchesZone(unit));
         const body = q.allViewings
             ? '### Предстоящие просмотры\n\n' + rows(selected.filter(upcoming).sort((a, b) => a.viewing_at!.localeCompare(b.viewing_at!)))
                 + '\n### Результат просмотра требует уточнения\n\n' + rows(selected.filter(unit => !upcoming(unit) && !unit.viewed))
                 + '\n### Состоявшиеся просмотры\n\n' + rows(selected.filter(unit => unit.viewed))
-            : q.zone && q.includeUncertainZone
-            ? '### Местоположение подтверждено\n\n' + rows(selected.filter(unit => unit.zone_ids?.includes(q.zone))) + '\n### Местоположение требует проверки\n\n' + rows(selected.filter(unit => !unit.zone_ids?.includes(q.zone)))
+            : q.zone && (q.includeUncertainZone || keptWorked.length)
+            ? (q.includeUncertainZone
+                ? '### Местоположение подтверждено\n\n' + rows(selected.filter(unit => unit.zone_ids?.includes(q.zone))) + '\n### Местоположение требует проверки\n\n' + rows(selected.filter(unit => matchesZone(unit) && !unit.zone_ids?.includes(q.zone)))
+                : rows(selected.filter(matchesZone)))
+                + (keptWorked.length ? '\n### В работе после уточнения локации\n\n' + rows(keptWorked) : '')
             : q.region
             ? '### Местоположение подтверждено\n\n' + rows(selected.filter(unit => unit.location_certainty === 'confirmed')) + '\n### Местоположение требует проверки\n\n' + rows(selected.filter(unit => unit.location_certainty !== 'confirmed'))
             : rows(selected);
