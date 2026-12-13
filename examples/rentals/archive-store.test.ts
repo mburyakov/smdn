@@ -75,6 +75,50 @@ test('ZIP edits preserve readable sources, reject stale writes and roll back a s
     await assert.rejects(store.write('index.md', '# New', old.version), {status: 405});
 });
 
+test('an individually opened chat skips the ZIP until saving, then updates both copies with version checks', async () => {
+    const path = 'communications/example/messages.md';
+    const text = '# Chat\n\n+ [A:](smdn: "id")\n\n- A:\n\n    Hello\n';
+    const source = await fixture();
+    source.put(path, text);
+    source.put(archiveName, await zip({'index.md': index, 'listings/123.md': card(), [path]: text}));
+    const store = new ArchiveFileStore(source), workspace = new RentalWorkspace(store, undefined, store.individualFiles);
+    const view = await workspace.refresh(path);
+    assert.deepEqual(source.reads, [path]);
+    assert.equal(view.kind, 'messages');
+    assert(view.files.includes('listings/123.md'));
+    assert.match(view.html, /Hello/);
+    const next = text.replace('Hello', 'Updated');
+    const saved = await workspace.save(path, next, view.sourceRevision);
+    assert.equal(saved.source, next);
+    assert.deepEqual(source.writes, [path, archiveName]);
+    const decoded = await decodeArchive(new Uint8Array(await source.files.get(archiveName)!.arrayBuffer()));
+    assert.equal(new TextDecoder().decode(decoded.files[path]), next);
+    assert(!source.reads.includes('listings/123.md'));
+    await assert.rejects(workspace.save(path, text, view.sourceRevision), {status: 412});
+    const direct = await store.individualFiles.read(path);
+    const directSaved = await store.individualFiles.write(path, text, direct.version);
+    assert.equal(directSaved.version, (await source.read(path)).version);
+    await assert.rejects(store.individualFiles.write(path, next, direct.version), {status: 412});
+    source.put(path, text.replace('Hello', 'Changed externally'));
+    const external = await workspace.refresh();
+    assert.match(external.html, /Changed externally/);
+    await assert.rejects(workspace.save(path, next, external.sourceRevision), {status: 412});
+    assert.deepEqual(source.writes, [path, archiveName, path, archiveName]);
+});
+
+test('individual chat browsing is independent of a corrupt ZIP and respects ZIP write support', async () => {
+    const path = 'communications/example/messages.md', source = await fixture();
+    source.put(path, '# Chat\n\n+ [A:](smdn: "id")\n\n- A:\n\n    Hello\n');
+    source.put(archiveName, new Blob(['corrupt']));
+    const store = new ArchiveFileStore(source), workspace = new RentalWorkspace(store, undefined, store.individualFiles);
+    assert.equal((await workspace.refresh(path)).kind, 'messages');
+    assert.deepEqual(source.reads, [path]);
+    const noBinaryWrites: FileStore = {list: source.list.bind(source), read: source.read.bind(source), write: source.write.bind(source)};
+    const readOnly = new ArchiveFileStore(noBinaryWrites);
+    await new RentalWorkspace(readOnly, undefined, readOnly.individualFiles).refresh(path);
+    assert.equal(readOnly.readOnly, true);
+});
+
 test('bad ZIPs do not fall back to hundreds of files; folders without a ZIP retain the existing file mode', async () => {
     const source = await fixture(), store = new ArchiveFileStore(source); await store.list('');
     source.put(archiveName, new Blob(['corrupt'])); await assert.rejects(store.list(''));

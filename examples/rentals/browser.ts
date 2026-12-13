@@ -52,7 +52,7 @@ async function activate(next: FileStore, folder?: {id: string; resourceKey?: str
     if (!canLeave()) return;
     $('#error').hidden = true;
     const archive = new ArchiveFileStore(next, report);
-    const candidate = new RentalWorkspace(archive, report);
+    const candidate = new RentalWorkspace(archive, report, archive.individualFiles);
     const url = new URL(location.href);
     const sameFolder = folder && url.searchParams.get('drive') === folder.id;
     const file = sameFolder ? url.searchParams.get('file') ?? 'index.md' : 'index.md';
@@ -123,7 +123,7 @@ async function connect() {
 const ready = (async () => {
     store = initialStore = await openFileStore(new URL('./storage.json', location.href));
     workspaceStore = new ArchiveFileStore(store, report);
-    workspace = new RentalWorkspace(workspaceStore, report); resources = new Resources(workspaceStore);
+    workspace = new RentalWorkspace(workspaceStore, report, workspaceStore.individualFiles); resources = new Resources(workspaceStore);
     try {
         const response = await fetch(new URL('./google.json', location.href));
         if (!response.ok) throw new Error('Не удалось прочитать настройки Google');
@@ -203,6 +203,14 @@ export function hydrate(container: ParentNode, eager = false) {
             link.href = documentUrl(path, location.href, target.hash);
             link.onclick = event => {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                if (link.target && link.target !== '_self') {
+                    if (link.target === '_blank') {
+                        event.preventDefault();
+                        // Inherit this tab's short-lived Drive session before severing the opener.
+                        const tab = window.open(link.href, '_blank'); if (tab) tab.opener = null;
+                    }
+                    return;
+                }
                 event.preventDefault(); openDocument(path, target.hash);
             };
         } else if (path.startsWith('listings/') || path.startsWith('locations/') || path.startsWith('buildings/') || path.startsWith('sources/') || path.startsWith('communications/') || path.startsWith('index/')) {

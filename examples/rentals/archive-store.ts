@@ -10,9 +10,25 @@ export class ArchiveFileStore implements FileStore {
     private archiveVersion = '';
     private name = '';
     private id = '';
+    private archivePresent = false;
     private resources = new Map<string, FileResource>();
-    constructor(readonly source: FileStore, private report?: ProgressReporter) {}
-    get readOnly() {return !!this.source.readOnly || !!this.files && !this.source.writeBlob;}
+    readonly individualFiles: FileStore;
+    constructor(readonly source: FileStore, private report?: ProgressReporter) {
+        const archive = this;
+        // A standalone document needs file names and its own bytes, without downloading the ZIP.
+        this.individualFiles = {
+            get readOnly() {return archive.readOnly;},
+            list: async directory => {
+                validatePath(directory, true);
+                const listing = await source.list(directory);
+                if (!directory) this.archivePresent = listing.entries.some(entry => entry.path === archiveName && entry.kind === 'file');
+                return listing;
+            },
+            read: (path, options) => source.read(path, options),
+            write: (path, content, version) => this.save(path, content, version, true),
+        };
+    }
+    get readOnly() {return !!this.source.readOnly || (this.archivePresent || !!this.files) && !this.source.writeBlob;}
 
     async list(directory: string): Promise<Directory> {
         validatePath(directory, true);
@@ -20,7 +36,8 @@ export class ArchiveFileStore implements FileStore {
             this.report?.({phase: 'listing'});
             const root = await this.source.list('');
             this.name = root.name; this.id = root.id;
-            if (!root.entries.some(entry => entry.path === archiveName && entry.kind === 'file')) {
+            this.archivePresent = root.entries.some(entry => entry.path === archiveName && entry.kind === 'file');
+            if (!this.archivePresent) {
                 this.files = undefined; this.archiveVersion = ''; this.resources.clear();
                 return root;
             }
@@ -57,16 +74,23 @@ export class ArchiveFileStore implements FileStore {
     }
 
     async write(path: string, content: string, version: string | null): Promise<FileResource> {
+        return this.save(path, content, version);
+    }
+
+    private async save(path: string, content: string, version: string | null, individual = false): Promise<FileResource> {
         validatePath(path);
         if (this.source.readOnly) throw new StorageError(405, 'Хранилище доступно только для чтения');
         if (path.endsWith('/history.md') || path === 'history.md') return this.source.write(path, content, version);
+        // Saving an individually opened file still synchronizes the shared snapshot.
+        if (individual) await this.list('');
         if (!this.files) return this.source.write(path, content, version);
         if (!this.source.writeBlob) throw new StorageError(405, 'Хранилище не поддерживает сохранение ZIP');
         // Check both the current snapshot and the readable source before any write.
-        await this.list('');
-        if (!this.files || (this.versions[path] ?? null) !== version) throw new StorageError(412, 'Файл в ZIP изменён извне');
+        if (!individual) await this.list('');
+        if (!this.files) throw new StorageError(412, 'ZIP изменён извне');
         const original = await this.source.read(path).catch(error => {if (error instanceof StorageError && error.status === 404) return undefined; throw error;});
-        if (original && await contentVersion(new Uint8Array(await original.blob.arrayBuffer())) !== version || !original && version !== null) throw new StorageError(412, 'Исходный файл изменён извне. Обновите ZIP служебным скриптом.');
+        if ((individual ? original?.version ?? null : this.versions[path] ?? null) !== version) throw new StorageError(412, 'Файл изменён извне');
+        if (original && await contentVersion(new Uint8Array(await original.blob.arrayBuffer())) !== (this.versions[path] ?? null) || !original && this.versions[path] != null) throw new StorageError(412, 'Исходный файл изменён извне. Обновите ZIP служебным скриптом.');
         const data = new TextEncoder().encode(content), files = {...this.files, [path]: data};
         const versions = {...this.versions, [path]: await contentVersion(data)};
         const zip = new Blob([new Uint8Array(encodeArchive(files, versions))], {type: 'application/zip'});
@@ -81,6 +105,6 @@ export class ArchiveFileStore implements FileStore {
             throw error;
         }
         this.files = files; this.versions = versions; this.archiveVersion = archive.version; this.resources.delete(path);
-        return this.read(path);
+        return individual ? saved : this.read(path);
     }
 }

@@ -6,7 +6,7 @@ import {parseDocument, type DocumentCard, type RentalDocument} from './documents
 import {cardProperties} from './profile.js';
 import {readCriteria} from './queries.js';
 import {yieldForProgress, type ProgressReporter} from './progress.js';
-import {correspondenceReferences, conversationSummary, type ConversationSummary} from './conversations.js';
+import {correspondenceReferences, conversationSummary, isMessagesFile, type ConversationSummary} from './conversations.js';
 
 interface State {source: string; version: string; index?: RentalDocument; document?: RentalDocument; previews?: Map<string, DocumentCard>; rental?: Rental; error?: string}
 const isRental = isRentalFile;
@@ -16,31 +16,58 @@ export class RentalWorkspace {
     private documents = new Map<string, State>();
     private operation: Promise<unknown> = Promise.resolve();
     private currentFile = 'index.md';
-    constructor(public readonly store: FileStore, private report?: ProgressReporter) {}
+    constructor(public readonly store: FileStore, private report?: ProgressReporter, private individualStore: FileStore = store) {}
 
-    private async scan(directory = '', ancestors: ReadonlySet<string> = new Set()): Promise<{name: string; files: string[]}> {
-        const listing = await this.store.list(directory);
+    private async scan(directory = '', ancestors: ReadonlySet<string> = new Set(), store = this.store): Promise<{name: string; files: string[]}> {
+        const listing = await store.list(directory);
         if (ancestors.has(listing.id)) return {name: listing.name, files: []};
         const visited = new Set([...ancestors, listing.id]);
         const files = (await Promise.all(listing.entries.map(async entry => {
             validatePath(entry.path);
             if (entry.name.startsWith('.') || ['legacy','updates'].includes(entry.name)) return [];
             if (entry.kind === 'file') return entry.path.endsWith('.md') && entry.name !== 'history.md' ? [entry.path] : [];
-            if (/^(listings|buildings|sources)\/[^/]+$/.test(entry.path)) {
+            if (/^(listings|buildings|sources|communications)\/[^/]+$/.test(entry.path)) {
                 if (listing.entries.some(e=>e.kind==='file'&&e.path===entry.path+'.md')) return [];
-                const owned = await this.store.list(entry.path);
-                return owned.entries.filter(e=>e.kind==='file'&&e.name==='index.md').map(e=>e.path);
+                const owned = await store.list(entry.path), name = entry.path.startsWith('communications/') ? 'messages.md' : 'index.md';
+                return owned.entries.filter(e=>e.kind==='file'&&e.name===name).map(e=>e.path);
             }
             // Media owned by a card are attachments, not additional workspace documents.
-            if (/^(listings|locations|buildings|sources)\/[^/]+/.test(entry.path)) return [];
-            return (await this.scan(entry.path, visited)).files;
+            if (/^(listings|locations|buildings|sources|communications)\/[^/]+/.test(entry.path)) return [];
+            return (await this.scan(entry.path, visited, store)).files;
         }))).flat();
         return {name: listing.name, files};
+    }
+
+    private async refreshConversation(file: string) {
+        this.report?.({phase: 'listing'});
+        const [root, resource] = await Promise.all([this.scan('', new Set(), this.individualStore), this.individualStore.read(file)]);
+        this.report?.({phase: 'documents', completed: 1, total: 1, detail: file});
+        if (this.report) await yieldForProgress();
+        const source = await resource.blob.text(), previous = this.documents.get(file);
+        let document: RentalDocument, error: string | undefined;
+        if (previous?.version === resource.version && previous.document) {
+            document = previous.document; error = previous.error;
+        } else {
+            try {document = parseDocument(source, file);}
+            catch (reason) {
+                const lastValid = previous?.document ?? previous?.index;
+                if (!lastValid) throw reason;
+                document = parseDocument(lastValid.source, file);
+                error = `${file}: ${(reason as Error).message} (показана последняя корректная версия)`;
+            }
+        }
+        this.documents.set(file, {source, version: resource.version, document, index: document, error});
+        this.currentFile = file;
+        this.report?.({phase: 'render', detail: file});
+        return {name: root.name, file, files: [...new Set([...root.files, file])].sort(), source, sourceRevision: resource.version,
+            title: document.title, kind: document.kind, html: document.html, cards: [], units: [],
+            revision: file + ':' + resource.version, warnings: error ? [error] : []};
     }
 
     refresh(file = this.currentFile) {
         const task = this.operation.then(async () => {
             validatePath(file);
+            if (isMessagesFile(file)) return this.refreshConversation(file);
             const root = await this.scan();
             const paths = [...new Set([...root.files, file])];
             const next = new Map<string, State>();
@@ -171,7 +198,7 @@ export class RentalWorkspace {
     }
 
     async read(file: string) {
-        const resource = await this.store.read(file);
+        const resource = await (isMessagesFile(file) ? this.individualStore : this.store).read(file);
         return {source: await resource.blob.text(), version: resource.version};
     }
 
@@ -185,7 +212,7 @@ export class RentalWorkspace {
             const invalid = candidate.warnings.filter(warning => /нет карточки|duplicate|Цель|не найден/.test(warning));
             if (invalid.length) throw new Error(invalid.join('\n'));
         }
-        await this.store.write(file, source, version);
+        await (isMessagesFile(file) ? this.individualStore : this.store).write(file, source, version);
         return this.refresh();
     }
 }

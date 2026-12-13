@@ -35,7 +35,9 @@ test('only explicit local MESSAGES correspondence links are embedded, without lo
 class MemoryStore implements FileStore {
     files = new Map<string, string>();
     reads: string[] = [];
+    lists: string[] = [];
     async list(directory: string) {
+        this.lists.push(directory);
         const prefix = directory ? directory + '/' : '', entries = new Map<string, FileEntry>();
         for (const path of this.files.keys()) {
             if (!path.startsWith(prefix)) continue;
@@ -76,6 +78,31 @@ test('apartment links expose lazy conversation summaries; opening a chat does no
     const index = parseDocument(source, file, undefined, {render: false});
     assert.equal(index.html, '');
     assert.equal(index.conversation?.messages.length, 2);
+});
+
+test('a standalone chat reads only its own contents, lists the workspace and skips attachment folders', async () => {
+    const source = await sample(), store = new MemoryStore();
+    store.files.set(file, source);
+    store.files.set('index.md', '# Главная');
+    store.files.set('collections/all.md', '# Подборка');
+    store.files.set('listings/one/index.md', 'Invalid rental data must not prevent opening a chat');
+    store.files.set('communications/another/messages.md', 'Invalid messages must not prevent opening another chat');
+    store.files.set('communications/whatsapp-example/images/notes.md', 'An attachment, not a document');
+    store.files.set('communications/whatsapp-example/images/avatar.svg', '<svg/>');
+    const workspace = new RentalWorkspace(store), view = await workspace.refresh(file);
+    assert.deepEqual(store.reads, [file]);
+    assert.deepEqual(view.files, ['collections/all.md', 'communications/another/messages.md', file, 'index.md', 'listings/one/index.md']);
+    assert.deepEqual(view.warnings, []);
+    assert.equal(view.kind, 'messages');
+    assert.match(view.html, /Пришлите, пожалуйста/);
+    assert(!store.lists.some(path => path.includes('/images')));
+    store.reads.length = 0;
+    await workspace.refresh();
+    assert.deepEqual(store.reads, [file]);
+    store.files.set(file, '# Invalid MESSAGES\n\n- Missing sender marker\n');
+    const invalid = await workspace.refresh();
+    assert.equal(invalid.warnings.length, 1);
+    assert.match(invalid.html, /Пришлите, пожалуйста/);
 });
 
 test('messenger view keeps translation in one bubble, groups days, and scopes replies to each embedded chat', async () => {

@@ -72,7 +72,7 @@ export function propertyList(rows=[]){
 }
 function conversationFiles(unit){
  const files=unit.message_files||[];
- return files.length?`<section class="conversation-files"><h4>Переписки</h4>${files.map(chat=>`<section class="linked-conversation" data-conversation-file="${e(chat.file)}" aria-label="${e(chat.label)}"><div class="conversation-content" aria-busy="true"><p class="conversation-loading">Загрузка переписки…</p></div><p class="conversation-open"><a href="/${chat.file.split('/').map(encodeURIComponent).join('/')}">Открыть отдельно ↗</a></p></section>`).join('')}</section>`:'';
+ return files.length?`<section class="conversation-files"><h4>Переписки</h4>${files.map(chat=>`<section class="linked-conversation" data-conversation-file="${e(chat.file)}" aria-label="${e(chat.label)}"><div class="conversation-content" aria-busy="true"><p class="conversation-loading">Загрузка переписки…</p></div><p class="conversation-open"><a href="/${chat.file.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener noreferrer">Открыть отдельно ↗</a></p></section>`).join('')}</section>`:'';
 }
 export function card(unit,properties=[],selectedId=unit.primary_listing_id){if(unit.format==='markdown'){
  const selected=(unit.publications||unit.listings).find(p=>p.id===selectedId);
