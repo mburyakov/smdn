@@ -20,15 +20,16 @@ function relationLinks(relations){return relations.length?relations.map(relation
 function selectCard(id,scroll=false){
  const entry=displayedCards.find(card=>card.id===id);
  selectedId=entry?.id;
- for(const button of $('#map-card-options').querySelectorAll('[data-map-card]'))button.setAttribute('aria-pressed',String(button.dataset.mapCard===selectedId));
+ $('#map-card-select').value=selectedId||'';
  for(const item of documentView.querySelectorAll('[data-card-id]'))item.classList.toggle('is-active',item.dataset.cardId===selectedId);
  $('#inspector').hidden=!displayedCards.length||view==='map'&&!entry;
  $('#selection-empty').hidden=!!entry;$('#card-view').hidden=!entry;
  if(!entry){for(const media of $('#card-body').querySelectorAll('audio,video'))media.pause();$('#card-body').replaceChildren();if(view==='map')clearMapSelection();return;}
  $('#card-name').textContent=entry.historical?entry.name:entry.unit?.title||entry.name;
  $('#card-name').hidden=!!entry.unit;
- $('#card-position').textContent=`${displayedCards.indexOf(entry)+1} / ${displayedCards.length} · строка ${entry.line}`;
- $('#card-source').href=entry.url;$('#card-source').hidden=!entry.use;
+ $('#card-position').textContent=`${displayedCards.indexOf(entry)+1} / ${displayedCards.length}`;
+ $('#card-position').title=`Строка ${entry.line} в открытом документе`;
+ $('#card-source').href=entry.url;$('#card-archive').hidden=!entry.use;
  for(const media of $('#card-body').querySelectorAll('audio,video'))media.pause();
  $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit,entry.properties,entry.targetIdentity||entry.identity):entry.properties?.length?propertyList(entry.properties):entry.targetHtml||entry.html;
  $('#outgoing').innerHTML=relationLinks(entry.relations||[]);$('#incoming').innerHTML=relationLinks(entry.incoming||[]);
@@ -116,7 +117,7 @@ function mode(next){
 }
 function selectMapUnits(units){
  const entries=units.map(unit=>displayedCards.find(card=>card.unit?.id===unit.id)).filter(Boolean);
- $('#map-card-options').innerHTML=entries.length>1?entries.map(entry=>`<button type="button" data-map-card="${e(entry.id)}">${e(entry.unit.title)} · ${e(priceText(entry.unit))}</button>`).join(''):'';
+ $('#map-card-select').innerHTML=entries.length>1?entries.map((entry,index)=>`<option value="${e(entry.id)}">${index+1} / ${entries.length} · ${e(entry.unit.title)} · ${e(priceText(entry.unit))}</option>`).join(''):'';
  $('#map-card-options').hidden=entries.length<2;
  selectCard(entries[0]?.id);
 }
@@ -125,7 +126,7 @@ async function drawMap(){
  try{await showMap({units:[...new Map(snapshot.units.map(unit=>[unit.id,unit])).values()],context:baseline?.file,mapZones:readMapZones(editor.value,baseline.file)},selectMapUnits);}
  catch(reason){error(reason.message);}
 }
-$('#map-card-options').onclick=event=>{const target=event.target.closest('[data-map-card]');if(target)selectCard(target.dataset.mapCard);};
+$('#map-card-select').onchange=event=>selectCard(event.target.value);
 $('#close-inspector').onclick=()=>selectCard(undefined);
 window.addEventListener('keydown',event=>{if(event.key==='Escape'&&view==='map'&&!document.querySelector('dialog[open]'))selectCard(undefined);});
 $('#render-tab').onclick=()=>mode('render');$('#markdown-tab').onclick=()=>mode('markdown');
