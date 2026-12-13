@@ -27,16 +27,14 @@ function selectCard(id,scroll=false){
  for(const item of documentView.querySelectorAll('[data-card-id]'))item.classList.toggle('is-active',item.dataset.cardId===selectedId);
  $('#inspector').hidden=!displayedCards.length||view==='map'&&!entry;
  $('#selection-empty').hidden=!!entry;$('#card-view').hidden=!entry;
- if(!entry){$('#card-priority').replaceChildren();$('#card-priority').hidden=true;for(const media of $('#card-body').querySelectorAll('audio,video'))media.pause();$('#card-body').replaceChildren();if(view==='map')clearMapSelection();rememberMap();return;}
- const notes=[...(entry.unit?.important_notes||[]),...importantNotes(entry.properties||[])];
- $('#card-priority').innerHTML=cardNotes(notes);$('#card-priority').hidden=!notes.length;
+ if(!entry){for(const media of $('#card-body').querySelectorAll('audio,video'))media.pause();$('#card-body').replaceChildren();if(view==='map')clearMapSelection();rememberMap();return;}
  $('#card-name').textContent=entry.historical?entry.name:entry.unit?.title||entry.name;
  $('#card-name').hidden=!!entry.unit;
  $('#card-position').textContent=$('#map-card-options').hidden?`${displayedCards.indexOf(entry)+1} / ${displayedCards.length}`:`В этой точке: ${choices.length}`;
  $('#card-position').title=`Строка ${entry.line} в открытом документе`;
  $('#card-source').href=entry.url;$('#card-archive').hidden=!entry.use;
  for(const media of $('#card-body').querySelectorAll('audio,video'))media.pause();
- $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit,entry.properties,entry.targetIdentity||entry.identity,{showNotes:false}):entry.properties?.length?propertyList(entry.properties):entry.targetHtml||entry.html;
+ $('#card-body').innerHTML=entry.use?.error?`<p class="warning">${e(entry.use.error)}</p>`:entry.unit?renderUnit(entry.unit,entry.properties,entry.targetIdentity||entry.identity):entry.properties?.length?cardNotes(importantNotes(entry.properties))+propertyList(entry.properties):entry.targetHtml||entry.html;
  $('#outgoing').innerHTML=relationLinks(entry.relations||[]);$('#incoming').innerHTML=relationLinks(entry.incoming||[]);
  highlightStatuses($('#card-body'));
  hydrate($('#inspector'));
@@ -196,7 +194,6 @@ function loadConversations(container){
   void readWorkspaceFile(panel.dataset.conversationFile).then(async resource=>{
    const html=renderMessagesFile(await resource.blob.text(),panel.dataset.conversationFile,true);
    if(!panel.isConnected)return;content.innerHTML=html;content.setAttribute('aria-busy','false');panel.dataset.loaded='true';hydrate(content);
-   requestAnimationFrame(()=>{const timeline=content.querySelector('.message-timeline');if(timeline)timeline.scrollTop=timeline.scrollHeight;});
   },reason=>{if(panel.isConnected)content.textContent=`Не удалось открыть переписку: ${reason.message}`;}).catch(reason=>{if(panel.isConnected)content.textContent=`Не удалось прочитать переписку: ${reason.message}`;}).finally(()=>{delete panel.dataset.loading;if(content.isConnected)content.setAttribute('aria-busy','false');});
  }
 }
