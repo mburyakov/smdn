@@ -1,0 +1,22 @@
+{
+  "name": "smdn-scorecat-example",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test *.test.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "smdn": "file:../../smdn-lib",
+    "markdown-it": "15.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2"
+  }
+}
