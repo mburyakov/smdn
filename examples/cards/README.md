@@ -28,6 +28,8 @@ PORT=4173 npm --prefix examples/cards start -- workspaces/notes/sample
 PORT=4174 npm --prefix examples/cards start -- workspaces/notes
 ```
 
+Если локальная символическая ссылка `examples/cards/google-drive` ведёт в синхронизированную папку Drive, откройте её командой `npm --prefix examples/cards start -- google-drive` из корня репозитория.
+
 В Git включён только `workspaces/notes/sample/`. Остальные файлы и вложения в `workspaces` считаются локальными и игнорируются; их можно редактировать во вкладке «Markdown» или во внешнем текстовом редакторе. Сервер доступен на локальном компьютере.
 
 ## Файлы проекта и адреса

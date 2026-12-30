@@ -12,7 +12,7 @@ npm --prefix examples/rentals start -- /абсолютный/путь/workspace
 
 По умолчанию открывается workspaces/sample, адрес — http://localhost:4175. Google Drive настраивается через .env.local по образцу .env.example; личные файлы в сборку не входят.
 
-Если папка Drive уже синхронизирована на компьютере, запускайте сервер прямо на ней: `npm --prefix examples/rentals start -- "$PWD/google-drive"`. Symlink google-drive ведёт к единственному личному workspace; отдельная копия workspaces/local не требуется. collections и pack также запускаются для google-drive.
+Локальная символическая ссылка `examples/rentals/google-drive` ведёт в синхронизированную папку Drive. Из корня репозитория запускайте сервер командой `npm --prefix examples/rentals start -- google-drive`. Командам `collections` и `pack` также передавайте `google-drive`. Отдельная копия в `workspaces/local` не требуется.
 
 В workspaces остаётся учебный sample. Исторические резервные копии и журналы личных исследований хранятся вне проекта.
 
