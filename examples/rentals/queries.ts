@@ -23,11 +23,17 @@ export function readQuery(source: string, file: string) {
     const workValue = text('work').toLowerCase();
     const work = ({ever: 'ever', 'были в работе': 'ever', never: 'never', 'не были в работе': 'never', current: 'current', 'сейчас в работе': 'current'} as Record<string, string>)[workValue] ?? '';
     if (workValue && !work) throw new Error('Неизвестный query-work: ' + text('work'));
+    const expansionCandidates = annotations.filter(a => a.name === 'query-zone-expansion-candidate').map(a => {
+        const target = a.url ? resolvePath(file, decodeURIComponent(a.url)) : '';
+        if (!/^listings\/[^/]+\/index\.md$/.test(target)) throw new Error('query-zone-expansion-candidate должен вести на карточку публикации');
+        return target;
+    });
     return {
         enabled: annotations.some(a => a.name.startsWith('query-')),
         active: yes('active'),
         rejected: yes('automatic-rejected'),
         bedrooms: text('bedrooms'),
+        excludeBedrooms: annotations.filter(a => a.name === 'query-exclude-bedrooms').map(plainText),
         source: sourceLink?.url ? resolvePath(file, decodeURIComponent(sourceLink.url)) : '',
         zone: text('zone'),
         includeUncertainZone: yes('zone-include-uncertain'),
@@ -41,6 +47,7 @@ export function readQuery(source: string, file: string) {
         criteria: yes('criteria'),
         region: yes('region'),
         regionZones: text('region-zones').split(/[\s,]+/).filter(Boolean),
+        expansionCandidates,
         sort: text('sort'),
         months: text('available-within-months') ? Number(text('available-within-months')) : undefined
     };

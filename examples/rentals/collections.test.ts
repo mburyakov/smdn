@@ -6,6 +6,40 @@ import {join} from 'node:path';
 import {buildCollections} from './collections.js';
 import {parseDocument} from './documents.js';
 
+test('bedroom exclusions honor accepted studio layouts, retain unknowns and conflicts, and apply to expansion candidates', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-studio-selection-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources', 'agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  const rows = [
+   ['studio', '0', '', '', 'active'],
+   ['accepted-studio', '1', '0', '', 'active'],
+   ['one', '1', '', '', 'active'],
+   ['unknown', '', '', '', 'active'],
+   ['conflict', '0', '', '', 'active'],
+   ['conflict-one', '1', '', 'conflict', 'active'],
+   ['mixed', '0', '', '', 'active'],
+   ['mixed-unknown', '', '', 'mixed', 'active'],
+   ['live-one', '1', '', '', 'active'],
+   ['closed-studio', '0', '', 'live-one', 'closed']
+  ];
+  for (const [id, bedrooms, accepted, duplicate, status] of rows) {
+   await mkdir(join(root, 'listings', id!), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[${status}](smdn: "status") [Agent](../../sources/agent/index.md "smdn:source") ${accepted ? `[${accepted}](smdn: "object-bedrooms")` : ''} ${duplicate ? `[Main](../${duplicate}/index.md "smdn:duplicate")` : ''}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR 1650 per month](smdn: "price") ${bedrooms ? `[${bedrooms}](smdn: "bedrooms")` : ''}\n\n### Comments\n`);
+  }
+  const candidate = '[Studio](../listings/accepted-studio/index.md "smdn:query-zone-expansion-candidate")';
+  for (const [name, filter] of [['main', '[0](smdn: "query-exclude-bedrooms")'], ['all', '[price](smdn: "query-sort")']]) {
+   await writeFile(join(root, `collections/${name}.md`), `# ${name}\n\n${candidate}\n\n${filter}\n\n## Results\n\n[smdn-collections]: smdn:generated\n`);
+  }
+  await buildCollections(root);
+  const ids = async (name: string) => new Set(parseDocument(await readFile(join(root, `collections/${name}.md`), 'utf8'), `collections/${name}.md`).cards.filter(c => c.use).map(c => c.targetIdentity));
+  assert.deepEqual(await ids('main'), new Set(['one', 'unknown', 'conflict', 'mixed', 'live-one']));
+  assert.deepEqual(await ids('all'), new Set(['studio', 'accepted-studio', 'one', 'unknown', 'conflict', 'mixed', 'live-one']));
+  assert.equal((await buildCollections(root)).written.length, 0);
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
 test('work selections distinguish research from personal work and retain closed and rejected history across duplicates', async () => {
  const root = await mkdtemp(join(tmpdir(), 'rental-work-selections-'));
  try {
@@ -186,6 +220,44 @@ test('a zone retains its worked apartments after location correction, including 
   assert(kept?.includes('../listings/new-primary/index.md'));
   assert(!geographic?.includes('smdn:use'));
   assert.match(await readFile(join(root, 'listings/contact/index.md'), 'utf8'), /geo:0\.5,3/);
+  const repeated = await buildCollections(root);
+  assert.equal(repeated.written.length, 0);
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
+test('explicit research candidates extend a geographic selection across duplicate IDs without changing other filters', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-zone-expansion-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources/agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  await writeFile(join(root, 'rules.md'), '[EUR 2000 per month](smdn: "maximum-price")');
+  const zones = JSON.stringify({type: 'FeatureCollection', features: [{type: 'Feature', properties: {id: 'coast'}, geometry: {type: 'Polygon', coordinates: [[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]});
+  await writeFile(join(root, 'zones.geojson'), zones);
+  const record = (id: string, summary = '', floor = '1st', price = '1800', status = 'active') => `# ${id}\n\n[${status}](smdn: "status") [confirmed](smdn: "location-status") [Agent](../../sources/agent/index.md "smdn:source") ${summary}\n\n### [Source](https://example.test/${id} "smdn:url")\n\n[EUR ${price} per month](smdn: "price") [${floor}](smdn: "floor") [Point](geo:0.5,3 "smdn:location")\n\n### Comments\n\nИсследование без переписки или личного решения.\n`;
+  const records = {
+   requested: record('requested'),
+   alias: record('alias', '[Main](../requested/index.md "smdn:duplicate")'),
+   research: record('research'),
+   ground: record('ground', '', 'Ground floor'),
+   expensive: record('expensive', '', '1st', '2500'),
+   closed: record('closed', '', '1st', '1800', 'closed')
+  };
+  for (const [id, source] of Object.entries(records)) {
+   await mkdir(join(root, 'listings', id), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), source);
+  }
+  const definition = '# Coast\n\n[coast](smdn: "query-zone") [да](smdn: "query-active") [да](smdn: "query-criteria") [Ground floor](smdn: "query-exclude-floor")\n\n';
+  const candidates = ['alias', 'ground', 'expensive', 'closed'].map(id => `[${id}](../listings/${id}/index.md "smdn:query-zone-expansion-candidate")`).join(', ');
+  const marker = '\n\n## Results\n\n[smdn-collections]: smdn:generated\n';
+  await writeFile(join(root, 'collections/coast.md'), definition + candidates + marker);
+  await writeFile(join(root, 'collections/other.md'), definition + marker);
+  await buildCollections(root);
+  const result = await readFile(join(root, 'collections/coast.md'), 'utf8');
+  assert.deepEqual(parseDocument(result, 'collections/coast.md').cards.map(c => c.targetIdentity), ['requested']);
+  assert.match(result, /### Кандидаты на расширение зоны\n\n- \[requested\]/);
+  assert.deepEqual(parseDocument(await readFile(join(root, 'collections/other.md'), 'utf8'), 'collections/other.md').cards, []);
+  assert.equal(await readFile(join(root, 'zones.geojson'), 'utf8'), zones);
   const repeated = await buildCollections(root);
   assert.equal(repeated.written.length, 0);
  } finally {await rm(root, {recursive: true, force: true});}

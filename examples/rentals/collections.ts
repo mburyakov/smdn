@@ -69,16 +69,26 @@ export async function buildCollections(folder: string, options: CollectionOption
         const previousOrder = new Map(previousCards.map((c, i) => [c.targetIdentity, i]));
         const matchesZone = (unit: Unit) => !q.zone || !!unit.zone_ids?.includes(q.zone) || q.includeUncertainZone && !!unit.possible_zone_ids?.includes(q.zone);
         const keepWorked = (unit: Unit) => unit.worked && unit.all_listing_ids.some(id => previousOrder.has(id));
+        const expansionFiles = new Set(q.expansionCandidates);
+        const expansionCandidate = (unit: Unit) => unit.all_listing_ids.some(id => expansionFiles.has(byId.get(id)!.file));
+        const matchesGeography = (unit: Unit) => q.zone ? matchesZone(unit) : !q.regionZones.length || [...(unit.zone_ids ?? []), ...(unit.possible_zone_ids ?? [])].some(id => q.regionZones.includes(id));
         const through = q.months === undefined ? undefined : availabilityWindow(now, criteria.timeZone, q.months).through;
         const selected = catalogue.units.filter(unit => {
             if (q.active && !unit.active || q.status && q.status !== unit.filter_status || q.viewed && !unit.viewed || q.unknown && unit.location_certainty === 'confirmed' || q.criteria && unit.automatic_reasons?.length || q.rejected && !unit.automatic_reasons?.length) return false;
             if (q.work === 'ever' && !unit.worked || q.work === 'never' && (!unit.active || unit.worked)) return false;
             if (q.work === 'current' && (!unit.active || !unit.worked || ['manual_rejected', 'short_term'].includes(unit.status?.value ?? '') || unit.viewed && unit.status?.value !== 'viewed_in_progress')) return false;
-            if (!matchesZone(unit) && !keepWorked(unit)) return false;
+            if (!matchesZone(unit) && !keepWorked(unit) && !expansionCandidate(unit)) return false;
             if (q.viewings && !(unit.status?.value === 'viewing_scheduled' && unit.viewing_at && Date.parse(unit.viewing_at) >= now.getTime())) return false;
             if (q.allViewings && !unit.viewed && unit.status?.value !== 'viewing_scheduled') return false;
             const publications = unit.all_listing_ids.map(id => byId.get(id)!).filter(r => (!q.active || value(r, 'status', 'unknown') !== 'closed') && (!q.source || r.relations.some(rel => rel.type === 'source' && rel.file === q.source)));
             if (!publications.length) return false;
+            if (q.excludeBedrooms.length) {
+                const primary = byId.get(unit.primary_listing_id)!;
+                const accepted = value(primary, 'object-bedrooms');
+                const open = publications.filter(r => value(r, 'status', 'unknown') !== 'closed');
+                const bedrooms = accepted ? [accepted] : (open.length ? open : publications).map(r => value(r, 'bedrooms'));
+                if (bedrooms.length && bedrooms.every(count => count !== '' && q.excludeBedrooms.includes(count))) return false;
+            }
             if (q.excludeFloors.length) {
                 const primary = byId.get(unit.primary_listing_id)!;
                 const acceptedFloor = primary.floorScope === 'object' ? value(primary, 'floor') : '';
@@ -108,18 +118,23 @@ export async function buildCollections(folder: string, options: CollectionOption
         }).join('\n');
         const upcoming = (unit: Unit) => unit.status?.value === 'viewing_scheduled' && !unit.viewed && !!unit.viewing_at
             && (unit.viewing_at.length === 10 ? unit.viewing_at >= today : Date.parse(unit.viewing_at) >= now.getTime());
-        const keptWorked = selected.filter(unit => !matchesZone(unit));
+        const expansion = selected.filter(unit => (q.zone || q.region) && expansionCandidate(unit) && !matchesGeography(unit));
+        const expansionIds = new Set(expansion.map(unit => unit.id));
+        const regular = selected.filter(unit => !expansionIds.has(unit.id));
+        const keptWorked = regular.filter(unit => !matchesZone(unit));
         const body = q.allViewings
             ? '### Предстоящие просмотры\n\n' + rows(selected.filter(upcoming).sort((a, b) => a.viewing_at!.localeCompare(b.viewing_at!)))
                 + '\n### Результат просмотра требует уточнения\n\n' + rows(selected.filter(unit => !upcoming(unit) && !unit.viewed))
                 + '\n### Состоявшиеся просмотры\n\n' + rows(selected.filter(unit => unit.viewed))
-            : q.zone && (q.includeUncertainZone || keptWorked.length)
+            : q.zone && (q.includeUncertainZone || keptWorked.length || expansion.length)
             ? (q.includeUncertainZone
-                ? '### Местоположение подтверждено\n\n' + rows(selected.filter(unit => unit.zone_ids?.includes(q.zone))) + '\n### Местоположение требует проверки\n\n' + rows(selected.filter(unit => matchesZone(unit) && !unit.zone_ids?.includes(q.zone)))
-                : rows(selected.filter(matchesZone)))
+                ? '### Местоположение подтверждено\n\n' + rows(regular.filter(unit => unit.zone_ids?.includes(q.zone))) + '\n### Местоположение требует проверки\n\n' + rows(regular.filter(unit => matchesZone(unit) && !unit.zone_ids?.includes(q.zone)))
+                : rows(regular.filter(matchesZone)))
                 + (keptWorked.length ? '\n### В работе после уточнения локации\n\n' + rows(keptWorked) : '')
+                + (expansion.length ? '\n### Кандидаты на расширение зоны\n\n' + rows(expansion) : '')
             : q.region
-            ? '### Местоположение подтверждено\n\n' + rows(selected.filter(unit => unit.location_certainty === 'confirmed')) + '\n### Местоположение требует проверки\n\n' + rows(selected.filter(unit => unit.location_certainty !== 'confirmed'))
+            ? '### Местоположение подтверждено\n\n' + rows(regular.filter(unit => unit.location_certainty === 'confirmed')) + '\n### Местоположение требует проверки\n\n' + rows(regular.filter(unit => unit.location_certainty !== 'confirmed'))
+                + (expansion.length ? '\n### Кандидаты на расширение зоны\n\n' + rows(expansion) : '')
             : rows(selected);
         await put(file, header + '\n\n## Results\n\nКвартир: **' + selected.length + '**.\n\n' + body + '\n' + collectionMarker + '\n');
         links.push({file, title: /^# (.+)$/m.exec(header)?.[1] ?? file, count: selected.length});
