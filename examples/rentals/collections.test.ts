@@ -60,6 +60,33 @@ test('work selections distinguish research from personal work and retain closed 
  } finally {await rm(root, {recursive: true, force: true});}
 });
 
+test('a date-only viewing stays upcoming throughout its workspace calendar day while exact times retain their cutoff', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'rental-viewing-calendar-'));
+ try {
+  await mkdir(join(root, 'collections'), {recursive: true});
+  await mkdir(join(root, 'sources', 'agent'), {recursive: true});
+  await writeFile(join(root, 'sources/agent/index.md'), '# Agent\n');
+  await writeFile(join(root, 'rules.md'), '[Asia/Nicosia](smdn: "time-zone")\n');
+  for (const [id, at] of [['day', '2026-12-19'], ['exact', '2026-12-19T12:00:00+02:00']]) {
+   await mkdir(join(root, `listings/${id}`), {recursive: true});
+   await writeFile(join(root, `listings/${id}/index.md`), `# ${id}\n\n[Agent](../../sources/agent/index.md "smdn:source") [viewing_scheduled](smdn: "object-status") [${at}](smdn: "object-viewing-at")\n\n### [Source](https://example.test/${id} "smdn:url")\n\n### Comments\n`);
+  }
+  await writeFile(join(root, 'collections/viewings.md'), '# Просмотры\n\n[all](smdn: "query-viewings")\n\n## Results\n\n[smdn-collections]: smdn:generated\n');
+  for (const [now, expected] of [
+   ['2026-12-18T22:30:00Z', ['day', 'exact']],
+   ['2026-12-19T08:00:00Z', ['day', 'exact']],
+   ['2026-12-19T10:01:00Z', ['day']],
+   ['2026-12-19T22:01:00Z', []]
+  ] as const) {
+   await buildCollections(root, {now: new Date(now)});
+   const output = await readFile(join(root, 'collections/viewings.md'), 'utf8');
+   const upcoming = output.split('### Предстоящие просмотры')[1]!.split('### Результат просмотра')[0]!;
+   assert.deepEqual([...upcoming.matchAll(/listings\/([^/]+)\/index\.md/g)].map(m => m[1]), [...expected], now);
+   assert.equal(parseDocument(output, 'collections/viewings.md').cards.length, 2);
+  }
+ } finally {await rm(root, {recursive: true, force: true});}
+});
+
 test('a floor exclusion covers closed offers, keeps unknown and conflicting floors and honors an accepted floor', async () => {
  const root = await mkdtemp(join(tmpdir(), 'rental-floor-selection-'));
  try {

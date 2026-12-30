@@ -32,6 +32,7 @@ export async function buildCollections(folder: string, options: CollectionOption
         cards.push(parseRental(await readFile(resolve(root, file), 'utf8'), file, {render: false}));
     }
     const rules = await readFile(resolve(root, 'rules.md'), 'utf8').catch(() => ''), criteria = readCriteria(rules);
+    const today = availabilityWindow(now, criteria.timeZone).today;
     const zones = await readFile(resolve(root, 'zones.geojson'), 'utf8').then(JSON.parse).catch(error => {
         if (error.code !== 'ENOENT') throw error;
         return undefined;
@@ -105,7 +106,8 @@ export async function buildCollections(folder: string, options: CollectionOption
             const target = byId.get(unit.primary_listing_id)!;
             return `- [${label(unit.title)}](${urlPath(relative(dirname(file), target.file))} "smdn:use")\n`;
         }).join('\n');
-        const upcoming = (unit: Unit) => unit.status?.value === 'viewing_scheduled' && !unit.viewed && !!unit.viewing_at && Date.parse(unit.viewing_at) >= now.getTime();
+        const upcoming = (unit: Unit) => unit.status?.value === 'viewing_scheduled' && !unit.viewed && !!unit.viewing_at
+            && (unit.viewing_at.length === 10 ? unit.viewing_at >= today : Date.parse(unit.viewing_at) >= now.getTime());
         const keptWorked = selected.filter(unit => !matchesZone(unit));
         const body = q.allViewings
             ? '### Предстоящие просмотры\n\n' + rows(selected.filter(upcoming).sort((a, b) => a.viewing_at!.localeCompare(b.viewing_at!)))
