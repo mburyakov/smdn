@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#eaf2ef">
+    <title>Лента карточек</title>
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./icon-192.png">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.js"></script>
+</head>
+<body>
+    <main aria-label="Лента карточек" tabindex="0">
+        <div id="feed"></div>
+    </main>
+    <form aria-label="Новая карточка">
+        <div id="photos"></div>
+        <div class="row">
+            <input id="files" type="file" multiple accept="image/*" hidden>
+            <button type="button" id="attach" aria-label="Прикрепить фото" title="Прикрепить фото" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m20.5 11.5-8.7 8.7a6 6 0 0 1-8.5-8.5l9.3-9.3a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8l8.5-8.5"/>
+                </svg>
+            </button>
+            <textarea id="text" rows="1" aria-label="Имя и описание карточки" aria-describedby="status"
+                placeholder="Имя и описание" disabled></textarea>
+            <button type="submit" id="send" disabled>Отправить
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m21 3-7 18-4-8-8-4zM10 13 21 3"/>
+                </svg>
+            </button>
+        </div>
+        <div class="notice">
+            <span id="status" role="status">Загрузка…</span>
+            <button id="retry" type="button" hidden>Повторить</button>
+        </div>
+    </form>
+</body>
+</html>

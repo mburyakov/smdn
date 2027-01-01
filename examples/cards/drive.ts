@@ -169,16 +169,36 @@ export class DriveFileStore implements FileStore {
         return {name: this.root.name, id: folder.id, entries};
     }
 
+    async ensureDirectory(path: string): Promise<void> {
+        validatePath(path);
+        if (this.readOnly) throw new StorageError(403, 'Папка Google Drive доступна только для чтения');
+        const parent = await this.resolve(directoryOf(path), true);
+        const name = path.split('/').at(-1)!;
+        const matches = async () => (await this.children(parent, true)).filter(file => file.name === name);
+        let found = await matches();
+        if (!found.length) {
+            await this.client.request(this.client.url('files', {supportsAllDrives: 'true'}), {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({name, parents: [parent.id], mimeType: FOLDER}),
+            }, [parent.id]);
+            // Drive allows concurrent creation of folders with identical names.
+            found = await matches();
+        }
+        if (found.length !== 1 || found[0]!.mimeType !== FOLDER) {
+            throw new StorageError(409, `Не удалось однозначно выбрать папку «${name}» в Google Drive`);
+        }
+    }
+
     async read(path: string, options: ReadOptions = {}): Promise<FileResource> {
         validatePath(path);
         if (options.within !== undefined) {
             validatePath(options.within);
             if (!path.startsWith(options.within + '/')) throw new StorageError(403, 'Файл находится за пределами папки карточки');
         }
-        const file = await this.resolve(path);
+        const file = await this.resolve(path, options.fresh);
         if (file.mimeType === FOLDER || file.mimeType.startsWith('application/vnd.google-apps.')) throw new StorageError(415, 'Ожидался обычный файл');
         const cached = this.downloads.get(file.id);
-        if (cached && file.version && cached.generation === file.version) {
+        if (!options.fresh && cached && file.version && cached.generation === file.version) {
             options.onProgress?.({loaded: cached.resource.blob.size, total: cached.resource.blob.size});
             return cached.resource;
         }

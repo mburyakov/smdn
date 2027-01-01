@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {DriveClient, DriveFileStore, driveFolderId, driveFolderLocation, type DriveFile} from './drive.js';
 import {StorageError} from './storage.js';
+import {CardFeed} from './feed.js';
 import {Workspace, SaveConflict} from './workspace.js';
 
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -56,11 +57,17 @@ class DriveServer {
             return Response.json({error: {message: 'Resource key required'}}, {status: 404});
         }
         if (method === 'POST') {
+            if (headers.get('Content-Type') === 'application/json') {
+                const folder = JSON.parse(String(init.body)) as DriveFile;
+                assert.equal(folder.mimeType, FOLDER);
+                const created = this.add('created-' + ++this.sequence, folder.name, folder.parents![0]!, '', FOLDER);
+                return Response.json({id: created.id});
+            }
             const boundary = headers.get('Content-Type')!.split('boundary=')[1]!;
-            const parts = String(init.body).split('--' + boundary);
+            const parts = (init.body instanceof Blob ? await init.body.text() : String(init.body)).split('--' + boundary);
             const metadata = JSON.parse(parts[1]!.split('\r\n\r\n')[1]!.trim()) as DriveFile;
             const content = parts[2]!.slice(parts[2]!.indexOf('\r\n\r\n') + 4, -2);
-            const created = this.add('created-' + ++this.sequence, metadata.name, metadata.parents![0]!, content);
+            const created = this.add('created-' + ++this.sequence, metadata.name, metadata.parents![0]!, content, metadata.mimeType);
             this.afterCreate?.(created);
             return Response.json({id: created.id});
         }
@@ -251,6 +258,44 @@ test('a concurrent edit between metadata check and PUT becomes a Workspace SaveC
     assert.equal(api.files.get('cards')!.content, card('Правка извне'));
 });
 
+test('text-only feed submissions update the Drive document without creating a folder', async () => {
+    const api = new DriveServer();
+    api.add('cards', 'cards.md', 'workspace', '');
+    const feed = new CardFeed(await api.open(), 'cards.md');
+    await feed.load();
+    feed.text = 'Без фото';
+    await feed.send();
+    assert.equal(api.files.get('cards')!.content, card('Без фото') + '\n');
+    assert.ok(!api.calls.some(call => call.method === 'POST'));
+});
+
+test('the feed reloads a concurrent Drive edit past the cache and reuses the folder and photo on retry', async () => {
+    const api = new DriveServer();
+    api.add('nested', 'notes', 'workspace', '', FOLDER);
+    api.add('cards', 'list.md', 'nested', card('Первая'));
+    const store = await api.open();
+    const feed = new CardFeed(store, 'notes/list.md');
+    await feed.load();
+    feed.text = 'Шарф\n\nСиний';
+    feed.attach([new File(['photo'], 'scarf.png', {type: 'image/png'})]);
+    const filename = 'scarf.png';
+    api.beforeUpdate = () => api.edit('cards', card('Правка извне'));
+    await assert.rejects(feed.send(), /Лента обновлена/);
+    assert.equal(feed.cards[0]!.name, 'Правка извне');
+    assert.equal(feed.text, 'Шарф\n\nСиний');
+    assert.equal(feed.photos[0]!.filename, filename);
+    api.beforeUpdate = undefined;
+    await feed.send();
+    assert.equal(api.calls.filter(call => call.method === 'POST').length, 2);
+    assert.deepEqual(feed.cards.map(c => c.name), ['Правка извне', 'Шарф']);
+    const uploaded = await store.read('notes/Шарф/' + filename, {within: 'notes/Шарф'});
+    assert.equal(await uploaded.blob.text(), 'photo');
+    assert.equal(uploaded.blob.type, 'image/png');
+    await assert.rejects(store.ensureDirectory('notes/list.md'), status(409));
+    api.add('duplicate', 'Шарф', 'nested', '', FOLDER);
+    await assert.rejects(store.ensureDirectory('notes/Шарф'), status(409));
+});
+
 test('a missing ETag never falls back to overwriting; read-only folders reject writes', async () => {
     const api = new DriveServer();
     delete api.add('cards', 'cards.md', 'workspace').etag;
@@ -260,6 +305,7 @@ test('a missing ETag never falls back to overwriting; read-only folders reject w
     api.files.get('workspace')!.capabilities = {canEdit: false, canAddChildren: false};
     store = await api.open();
     assert.equal(store.readOnly, true);
+    await assert.rejects(store.ensureDirectory('new'), status(403));
     await assert.rejects(store.write('new.md', 'Draft', null), status(403));
 });
 

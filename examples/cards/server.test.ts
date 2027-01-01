@@ -97,6 +97,10 @@ test('filesystem confinement handles encoded paths, symlinks, directory cycles, 
         await symlink(outside, join(f.directory, 'external'));
         await symlink('../Other/photo.png', join(f.directory, 'Card', 'escape.png'));
         await symlink('.', join(f.directory, 'loop'));
+        await assert.rejects(f.store.ensureDirectory('external/subdir'), (error: unknown) => error instanceof StorageError && error.status === 403);
+        await assert.rejects(f.store.ensureDirectory('loop'), (error: unknown) => error instanceof StorageError && error.status === 409);
+        await assert.rejects(f.store.ensureDirectory('../folder'));
+        assert.equal((await fetch(f.app.url + '/files/foreign', {method: 'MKCOL', headers: {Origin: 'https://other.example'}})).status, 403);
         assert.ok(!(await f.store.list('')).entries.some(entry => entry.name === 'external'));
         await assert.rejects(f.store.read('external/secret.png'), (error: unknown) => error instanceof StorageError && error.status === 403);
         await assert.rejects(f.store.read('Card/escape.png', {within: 'Card'}), (error: unknown) => error instanceof StorageError && error.status === 403);

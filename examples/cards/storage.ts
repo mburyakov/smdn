@@ -5,7 +5,7 @@ export interface FileEntry {name: string; path: string; kind: 'file' | 'director
 export interface Directory {name: string; id: string; entries: FileEntry[]}
 export interface FileResource {blob: Blob; version: string}
 export interface ReadProgress {loaded: number; total?: number}
-export interface ReadOptions {within?: string; onProgress?: (progress: ReadProgress) => void}
+export interface ReadOptions {within?: string; fresh?: boolean; onProgress?: (progress: ReadProgress) => void}
 
 /** Count bytes while consuming the response, preserving the original media type. */
 export async function responseBlob(response: Response, onProgress?: ReadOptions['onProgress']): Promise<Blob> {
@@ -38,6 +38,7 @@ export interface FileStore {
     list(directory: string): Promise<Directory>;
     read(path: string, options?: ReadOptions): Promise<FileResource>;
     write(path: string, content: string, version: string | null): Promise<FileResource>;
+    ensureDirectory?(path: string): Promise<void>;
     writeBlob?(path: string, content: Blob, version: string | null): Promise<FileResource>;
 }
 
@@ -124,6 +125,10 @@ export class HttpFileStore implements FileStore {
     async list(directory: string): Promise<Directory> {
         const response = await this.request(this.url(directory, true), {headers: {Accept: 'application/json'}});
         return response.json() as Promise<Directory>;
+    }
+
+    async ensureDirectory(path: string): Promise<void> {
+        await this.request(this.url(path), {method: 'MKCOL'});
     }
 
     private async resource(response: Response, onProgress?: ReadOptions['onProgress']): Promise<FileResource> {

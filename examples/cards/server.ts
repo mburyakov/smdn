@@ -1,6 +1,6 @@
 import {createServer, type IncomingMessage, type ServerResponse} from 'node:http';
 import {createHash, randomUUID} from 'node:crypto';
-import {readFile, writeFile, rename, rm, stat, realpath, chmod, readdir} from 'node:fs/promises';
+import {readFile, writeFile, rename, rm, stat, realpath, chmod, readdir, mkdir, lstat} from 'node:fs/promises';
 import {basename, dirname, extname, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {pathUrl} from './address.js';
@@ -11,6 +11,7 @@ class HttpError extends Error {
 }
 
 const mime: Record<string, string> = {
+    '.webmanifest': 'application/manifest+json',
     '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
     '.map': 'application/json', '.json': 'application/json; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
@@ -82,13 +83,26 @@ export async function startServer(input: string, port = 4173, options: {assets?:
         try {
             const url = new URL(request.url ?? '/', 'http://localhost');
             const filesystem = url.pathname.startsWith('/files/');
-            if (request.method === 'PUT' && filesystem) {
+            if ((request.method === 'PUT' || request.method === 'MKCOL') && filesystem) {
                 const local = new URL(`http://${request.headers.host}`);
                 const origin = request.headers.origin;
                 if (!['localhost', '127.0.0.1'].includes(local.hostname) || (origin && origin !== local.origin)) throw new HttpError(403, 'Запрос должен исходить с этой страницы');
                 const path = decodeURIComponent(url.pathname.slice('/files/'.length));
                 if (!path) throw new HttpError(400, 'Не указан путь файла');
-                const content = await body(request, path === 'workspace.zip' ? options.archiveUploadLimit : undefined);
+                if (request.method === 'MKCOL') {
+                    await serialize(async () => {
+                        const candidate = await safePath(path, true);
+                        try { await mkdir(candidate); }
+                        catch (error) {
+                            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+                            if (!(await lstat(candidate)).isDirectory()) throw new HttpError(409, 'Имя папки уже занято файлом или ссылкой');
+                        }
+                    });
+                    response.writeHead(204).end();
+                    return;
+                }
+                const photo = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i.test(path);
+                const content = await body(request, path === 'workspace.zip' ? options.archiveUploadLimit : photo ? 25 * 1024 * 1024 : undefined);
                 await serialize(async () => {
                     const candidate = await safePath(path, true);
                     let current: Buffer | undefined;
@@ -123,8 +137,15 @@ export async function startServer(input: string, port = 4173, options: {assets?:
                     response.writeHead(302, {Location: '/index.html?' + new URLSearchParams({file: initialFile})}).end();
                     return;
                 }
-                const asset = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-                if (!['index.html', 'app.js', 'app.js.map', 'style.css', 'storage.json', 'google.json'].includes(asset)) throw new HttpError(404, 'Файл не найден');
+                if (url.pathname === '/feed') { response.writeHead(308, {Location: '/feed/' + url.search}).end(); return; }
+                if (url.pathname === '/feed/' && initialFile && !url.searchParams.has('file') && !url.searchParams.has('drive')) {
+                    response.writeHead(302, {Location: '/feed/?' + new URLSearchParams({file: initialFile})}).end();
+                    return;
+                }
+                const asset = url.pathname.endsWith('/') ? url.pathname.slice(1) + 'index.html' : url.pathname.slice(1);
+                if (!['index.html', 'app.js', 'app.js.map', 'style.css', 'storage.json', 'google.json',
+                    'feed/index.html', 'feed/app.js', 'feed/app.js.map', 'feed/style.css', 'feed/manifest.webmanifest',
+                    'feed/icon-192.png', 'feed/icon-512.png'].includes(asset)) throw new HttpError(404, 'Файл не найден');
                 sendFile(response, await readFile(resolve(assetRoot, asset === 'storage.json' ? 'local-storage.json' : asset)), asset, head);
                 return;
             }

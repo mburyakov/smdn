@@ -9,10 +9,11 @@ catch (error) { if (error.code !== 'ENOENT') throw error; }
 await mkdir(new URL('./dist/', import.meta.url), {recursive: true});
 await build({
     absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
-    entryPoints: ['public/app.js'], outfile: 'dist/app.js', bundle: true,
+    entryPoints: ['public/app.js', 'public/feed/app.js'], outbase: 'public', outdir: 'dist', bundle: true,
     platform: 'browser', format: 'esm', target: 'es2023', sourcemap: true,
 });
-for (const name of ['index.html', 'style.css']) {
+for (const name of ['index.html', 'style.css', 'feed/index.html', 'feed/style.css',
+    'feed/manifest.webmanifest', 'feed/icon-192.png', 'feed/icon-512.png']) {
     await copyFile(new URL('./public/' + name, import.meta.url), new URL('./dist/' + name, import.meta.url));
 }
 await copyFile(new URL('./public/_headers', import.meta.url), new URL('./dist/_headers', import.meta.url));
