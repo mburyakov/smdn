@@ -31,7 +31,6 @@
         <div id="photos"></div>
         <div class="row">
             <input id="files" type="file" multiple accept="image/*" hidden>
-            <input id="capture" type="file" accept="image/*" capture="environment" hidden>
             <button type="button" id="attach" aria-label="Прикрепить фото" title="Прикрепить фото"
                 aria-haspopup="dialog" aria-controls="attachments" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -53,7 +52,7 @@
     </form>
     <dialog id="attachments" aria-label="Прикрепить фото" closedby="any">
         <div class="sources">
-            <button type="button" id="camera">
+            <button type="button" id="camera" aria-haspopup="dialog" aria-controls="viewfinder">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 6.5h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/>
                     <circle cx="12" cy="13" r="4"/>
@@ -70,6 +69,28 @@
             </button>
         </div>
         <button type="button" id="cancel">Отмена</button>
+    </dialog>
+    <dialog id="viewfinder" aria-label="Камера">
+        <div class="camera-header">
+            <span id="shot-count" role="status">Камера</span>
+            <button type="button" id="camera-done">Готово</button>
+        </div>
+        <div class="camera-preview">
+            <video id="live-video" autoplay muted playsinline aria-label="Изображение с камеры"></video>
+            <div class="camera-notice">
+                <span id="camera-status" role="status"></span>
+                <button type="button" id="camera-retry" hidden>Повторить</button>
+            </div>
+        </div>
+        <div class="camera-controls">
+            <img id="last-shot" alt="Последний снимок" hidden>
+            <button type="button" id="shutter" aria-label="Сделать снимок" disabled></button>
+            <button type="button" id="flip-camera" aria-label="Переключить камеру" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 10a8.5 8.5 0 0 1 14.5-4L21 9m0-5v5h-5M20 14a8.5 8.5 0 0 1-14.5 4L3 15m0 5v-5h5"/>
+                </svg>
+            </button>
+        </div>
     </dialog>
 </body>
 </html>

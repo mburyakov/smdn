@@ -57,11 +57,12 @@ test('the feed is a separately installable page with assets scoped to /feed/', a
     assert.match(sources, /id="cancel"/);
     assert.doesNotMatch(html.split('</form>')[0]!, /id="camera"|id="gallery"/);
     const gallery = html.match(/<input id="files"[^>]*>/)?.[0] ?? '';
-    const camera = html.match(/<input id="capture"[^>]*>/)?.[0] ?? '';
     assert.match(gallery, /type="file" multiple/);
     assert.doesNotMatch(gallery, /capture/);
-    assert.match(camera, /type="file" accept="image\/\*" capture="environment"/);
-    assert.doesNotMatch(camera, /multiple/);
+    assert.doesNotMatch(html, /capture="environment"/);
+    const camera = html.match(/<dialog id="viewfinder"[^>]*>([\s\S]*?)<\/dialog>/)?.[1] ?? '';
+    assert.match(camera, /<video [^>]*muted playsinline/);
+    for (const id of ['shutter', 'flip-camera', 'camera-done', 'camera-retry']) assert.ok(camera.includes('id="' + id + '"'));
     assert.doesNotMatch(html, /markdown-editor|inspector/);
     const manifest = await fetch(url + '/feed/manifest.webmanifest');
     assert.equal(manifest.headers.get('content-type'), 'application/manifest+json');

@@ -1,12 +1,13 @@
 import {CardFeed, photoTypes} from '../../feed.ts';
 import {documentQuery} from '../../address.ts';
+import {setupCamera} from './camera.js';
 import {openFileStore} from '../../storage.ts';
 import {Resources} from '../../resources.ts';
 import {DriveAuth} from '../../drive-auth.ts';
 import {DriveClient, DriveFileStore} from '../../drive.ts';
 
 const $ = selector => document.querySelector(selector);
-const input = $('#text'), picker = $('#files'), capture = $('#capture'), status = $('#status'), retry = $('#retry');
+const input = $('#text'), picker = $('#files'), status = $('#status'), retry = $('#retry');
 const attachments = $('#attachments');
 picker.accept = photoTypes;
 const lastDocument = 'cards-feed:' + new URL('./', location.href).pathname;
@@ -48,7 +49,7 @@ function updateForm() {
     const problem = model?.problem;
     const locked = busy || !model?.loaded || model.store.readOnly;
     const signIn = auth && !auth.connected;
-    input.disabled = picker.disabled = capture.disabled = $('#attach').disabled = locked;
+    input.disabled = picker.disabled = $('#attach').disabled = locked;
     $('#menu-toggle').disabled = !!model?.sending;
     $('#send').disabled = locked || !!problem || !!signIn;
     for (const button of $('#photos').children) button.disabled = busy;
@@ -161,23 +162,28 @@ $('#cancel').onclick = () => attachments.close();
 attachments.onclick = event => {
     if (event.target === attachments) attachments.close();
 };
-function choosePhotos(source) {
-    attachments.close();
-    // Keep the native picker in the same tap as the selected action.
-    source.click();
-}
-$('#camera').onclick = () => choosePhotos(capture);
-$('#gallery').onclick = () => choosePhotos(picker);
-picker.onchange = capture.onchange = ({target}) => {
-    if (!target.files.length) return;
+function addPhotos(files) {
+    model.attach(files);
     error = '';
-    try {
-        model.attach(Array.from(target.files));
-        previews();
-        $('main').scrollTop = $('main').scrollHeight;
-    } catch (failure) { error = failure.message; }
-    target.value = '';
+    previews();
+    $('#photos').scrollLeft = $('#photos').scrollWidth;
+    $('main').scrollTop = $('main').scrollHeight;
     updateForm();
+}
+const openCamera = setupCamera(file => addPhotos([file]));
+$('#camera').onclick = () => {
+    attachments.close();
+    openCamera();
+};
+$('#gallery').onclick = () => {
+    attachments.close();
+    picker.click();
+};
+picker.onchange = () => {
+    if (!picker.files.length) return;
+    try { addPhotos(Array.from(picker.files)); }
+    catch (failure) { error = failure.message; updateForm(); }
+    picker.value = '';
 };
 $('form').onsubmit = async event => {
     event.preventDefault();
