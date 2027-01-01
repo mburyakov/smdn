@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test, {type TestContext} from 'node:test';
 import {readCards} from './cards.js';
+import {documentQuery} from './address.js';
 import {CardFeed} from './feed.js';
 import {startServer} from './server.js';
 import {HttpFileStore, StorageError} from './storage.js';
@@ -26,12 +27,41 @@ async function fixture(t: TestContext) {
     return {feed, file, directory, store, url: app.url};
 }
 
+test('switching views preserves the document and Drive location, excluding unrelated parameters', () => {
+    const file = 'Папка/записи #1 + 100% & ?.md';
+    const drive = 'folder-id', resourcekey = 'folder-key';
+    const query = documentQuery(file, drive, resourcekey);
+    const classic = new URL('https://example.org/cards/index.html?launch#unrelated');
+    const feed = new URL('./feed/?' + query, classic);
+    const back = new URL('../index.html?' + query, feed);
+    for (const url of [feed, back]) {
+        assert.deepEqual(Object.fromEntries(url.searchParams), {file, drive, resourcekey});
+        assert.equal(url.hash, '');
+    }
+    assert.equal(back.pathname, classic.pathname);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(documentQuery(file, null, resourcekey))), {file});
+});
+
 test('the feed is a separately installable page with assets scoped to /feed/', async t => {
     const {url} = await fixture(t);
     const page = await fetch(url + '/feed/?file=notes/list.md');
     const html = await page.text();
+    assert.match(html, /popovertarget="feed-menu"/);
+    assert.match(html, /<div id="feed-menu" popover>\s*<button [^>]*id="open-classic"/);
+    assert.match(await (await fetch(url + '/index.html')).text(), /id="open-feed"/);
     assert.match(html, /rel="manifest"/);
-    assert.match(html, /type="file" multiple/);
+    assert.match(html, /id="attach"[^>]*aria-controls="attachments"/);
+    const sources = html.match(/<dialog id="attachments"[^>]*>([\s\S]*?)<\/dialog>/)?.[1] ?? '';
+    assert.match(sources, /id="camera"/);
+    assert.match(sources, /id="gallery"/);
+    assert.match(sources, /id="cancel"/);
+    assert.doesNotMatch(html.split('</form>')[0]!, /id="camera"|id="gallery"/);
+    const gallery = html.match(/<input id="files"[^>]*>/)?.[0] ?? '';
+    const camera = html.match(/<input id="capture"[^>]*>/)?.[0] ?? '';
+    assert.match(gallery, /type="file" multiple/);
+    assert.doesNotMatch(gallery, /capture/);
+    assert.match(camera, /type="file" accept="image\/\*" capture="environment"/);
+    assert.doesNotMatch(camera, /multiple/);
     assert.doesNotMatch(html, /markdown-editor|inspector/);
     const manifest = await fetch(url + '/feed/manifest.webmanifest');
     assert.equal(manifest.headers.get('content-type'), 'application/manifest+json');
@@ -111,6 +141,20 @@ test('send appends one literal CAT item and two distinct scoped photos, then adv
     await feed.send();
     assert.ok(!(await readdir(directory)).includes('Без фото'));
     assert.equal(feed.cards.length, 3);
+});
+
+test('individual camera shots append to a gallery selection without replacing the draft', async t => {
+    const {feed, directory} = await fixture(t);
+    feed.text = 'Поездка\n\nМоре';
+    feed.attach([photo('gallery A'), photo('gallery B')]);
+    feed.attach([photo('shot A')]);
+    feed.attach([photo('shot B')]);
+    assert.equal(feed.text, 'Поездка\n\nМоре');
+    await feed.send();
+    const folder = join(directory, 'Поездка');
+    assert.equal((await readdir(folder)).length, 4);
+    assert.equal(await readFile(join(folder, 'image (3).jpg'), 'utf8'), 'shot A');
+    assert.equal(await readFile(join(folder, 'image (4).jpg'), 'utf8'), 'shot B');
 });
 
 test('original names are kept on disk and escaped only in Markdown, without replacing existing files', async t => {

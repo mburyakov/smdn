@@ -1,4 +1,5 @@
 import {Workspace, SaveConflict} from '../workspace.ts';
+import {documentQuery} from '../address.ts';
 import {openFileStore} from '../storage.ts';
 import {Resources} from '../resources.ts';
 import {StorageError} from '../storage.ts';
@@ -26,9 +27,7 @@ let publicDriveApiKey = '';
 let pollTimer;
 const fileUrl = file => {
     const url = new URL('./index.html', location.href);
-    url.searchParams.set('file', file);
-    if (driveRootId) url.searchParams.set('drive', driveRootId);
-    if (driveRootId && driveResourceKey) url.searchParams.set('resourcekey', driveResourceKey);
+    url.search = documentQuery(file, driveRootId, driveResourceKey);
     return url.pathname + url.search;
 };
 const linkFile = link => new URL(link.href).searchParams.get('file');
@@ -386,6 +385,7 @@ function cancelPreview() {
 function updateEditorStatus() {
     const dirty = isDirty();
     const conflict = hasConflict();
+    $('#open-feed').disabled = saving || !currentFile;
     $('#save-document').disabled = store.readOnly || !editorReady || !dirty || saving || conflict;
     $('#save-status').textContent = store.readOnly ? 'Только чтение' : saving ? 'Сохраняем…' : dirty ? 'Не сохранено' : 'Нет изменений';
     $('#save-status').dataset.dirty = String(dirty);
@@ -571,6 +571,12 @@ window.addEventListener('beforeunload', event => {
     event.preventDefault();
     event.returnValue = '';
 });
+
+$('#open-feed').disabled = !currentFile;
+$('#open-feed').onclick = () => {
+    if (changingWorkspace || saving) return notify('Дождитесь завершения операции');
+    location.assign('./feed/?' + documentQuery(currentFile, driveRootId, driveResourceKey));
+};
 
 $('#file-name').addEventListener('change', event => {
     const file = event.target.value;

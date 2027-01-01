@@ -1,11 +1,13 @@
 import {CardFeed, photoTypes} from '../../feed.ts';
+import {documentQuery} from '../../address.ts';
 import {openFileStore} from '../../storage.ts';
 import {Resources} from '../../resources.ts';
 import {DriveAuth} from '../../drive-auth.ts';
 import {DriveClient, DriveFileStore} from '../../drive.ts';
 
 const $ = selector => document.querySelector(selector);
-const input = $('#text'), picker = $('#files'), status = $('#status'), retry = $('#retry');
+const input = $('#text'), picker = $('#files'), capture = $('#capture'), status = $('#status'), retry = $('#retry');
+const attachments = $('#attachments');
 picker.accept = photoTypes;
 const lastDocument = 'cards-feed:' + new URL('./', location.href).pathname;
 const query = new URLSearchParams(location.search);
@@ -20,6 +22,8 @@ if (query.has('launch')) {
 }
 const path = query.get('file') ?? 'cards.md';
 const drive = query.get('drive');
+const address = documentQuery(path, drive, query.get('resourcekey'));
+$('#open-classic').onclick = () => location.assign('../index.html?' + address);
 let model, auth, resources, busy = false, error = '';
 
 async function openStore() {
@@ -44,7 +48,8 @@ function updateForm() {
     const problem = model?.problem;
     const locked = busy || !model?.loaded || model.store.readOnly;
     const signIn = auth && !auth.connected;
-    input.disabled = picker.disabled = $('#attach').disabled = locked;
+    input.disabled = picker.disabled = capture.disabled = $('#attach').disabled = locked;
+    $('#menu-toggle').disabled = !!model?.sending;
     $('#send').disabled = locked || !!problem || !!signIn;
     for (const button of $('#photos').children) button.disabled = busy;
     retry.hidden = busy || (model?.loaded && !signIn);
@@ -138,12 +143,7 @@ async function load(signIn = false) {
         }
         await model.load();
         document.title = path.split('/').at(-1) + ' · Лента карточек';
-        try {
-            const address = new URLSearchParams({file: path});
-            if (drive) address.set('drive', drive);
-            if (drive && query.has('resourcekey')) address.set('resourcekey', query.get('resourcekey'));
-            localStorage.setItem(lastDocument, address.toString());
-        } catch {}
+        try { localStorage.setItem(lastDocument, address); } catch {}
         render(true);
     } catch (failure) { error = failure.message; }
     finally { busy = false; updateForm(); }
@@ -156,15 +156,27 @@ input.oninput = () => {
     resize();
     updateForm();
 };
-$('#attach').onclick = () => picker.click();
-picker.onchange = () => {
+$('#attach').onclick = () => attachments.showModal();
+$('#cancel').onclick = () => attachments.close();
+attachments.onclick = event => {
+    if (event.target === attachments) attachments.close();
+};
+function choosePhotos(source) {
+    attachments.close();
+    // Keep the native picker in the same tap as the selected action.
+    source.click();
+}
+$('#camera').onclick = () => choosePhotos(capture);
+$('#gallery').onclick = () => choosePhotos(picker);
+picker.onchange = capture.onchange = ({target}) => {
+    if (!target.files.length) return;
     error = '';
     try {
-        model.attach(Array.from(picker.files));
+        model.attach(Array.from(target.files));
         previews();
         $('main').scrollTop = $('main').scrollHeight;
     } catch (failure) { error = failure.message; }
-    picker.value = '';
+    target.value = '';
     updateForm();
 };
 $('form').onsubmit = async event => {
